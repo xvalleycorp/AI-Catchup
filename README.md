@@ -74,11 +74,11 @@ Mọi rule nằm trong [`src/rules.ts`](src/rules.ts):
 Cần Node.js 22 trở lên và tài khoản Cloudflare.
 
 ```bash
-npm install
-npm run db:local
-npm run dev                                      # http://localhost:8787
+pnpm install
+pnpm run db:local
+pnpm run dev                                     # http://localhost:8787
 curl "localhost:8787/__scheduled?cron=0+0+*+*+*" # chạy một lần quét
-npm run check && npm test
+pnpm run check && pnpm test
 ```
 
 Lần quét local có thể mất vài phút nếu có nguồn phải retry.
@@ -86,16 +86,16 @@ Lần quét local có thể mất vài phút nếu có nguồn phải retry.
 ## Triển khai
 
 ```bash
-npx wrangler login
-npx wrangler d1 create ai-catchup   # lần đầu; dán database_id vào wrangler.jsonc
-npm run deploy
-npx wrangler workflows trigger ai-catchup-run   # quét ngay, không chờ cron
+pnpm exec wrangler login
+pnpm exec wrangler d1 create ai-catchup   # lần đầu; dán database_id vào wrangler.jsonc
+pnpm run deploy
+pnpm exec wrangler workflows trigger ai-catchup-run   # quét ngay, không chờ cron
 ```
 
 Có thể đặt `GITHUB_TOKEN` (không cần scope nào) nếu Search API bị giới hạn:
 
 ```bash
-npx wrangler secret put GITHUB_TOKEN
+pnpm exec wrangler secret put GITHUB_TOKEN
 ```
 
 Đổi tên miền trong `routes` của [`wrangler.jsonc`](wrangler.jsonc), đổi lịch quét trong `triggers.crons`.
