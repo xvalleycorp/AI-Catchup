@@ -12,7 +12,8 @@ Toàn cảnh AI trên một trang: tin từ các lab, repo đang lên, model m�
 | Xu hướng | Số mục theo chủ đề trong 7 ngày, các model được nhiều nguồn nhắc đến. Bấm chủ đề để lọc cả trang |
 | 6 cột theo kênh | Lab, GitHub, Model, Paper, Cộng đồng, Báo chí và phân tích |
 | AI trong các ngành | So sánh 9 ngành, đào sâu ngân hàng theo hướng ứng dụng và tên ngân hàng |
-| Bảo mật & vòng đời | Lỗ hổng (GitHub Advisory) của khoảng 40 thư viện AI phổ biến, và lịch ngừng hỗ trợ model của OpenAI, Anthropic, Google Gemini |
+| Bảo mật | Tin bảo mật liên quan AI (AI bị dùng để tấn công, tấn công nhắm vào hệ thống AI), lỗ hổng đang bị khai thác thực tế (CISA KEV), sự cố và lỗ hổng lớn khác, lỗ hổng (GitHub Advisory) của khoảng 40 thư viện AI phổ biến |
+| Vòng đời model | Lịch ngừng hỗ trợ model của OpenAI, Anthropic, Google Gemini |
 | Bản phát hành công cụ | Bản ổn định mới nhất của Claude Code, Codex CLI, Ollama, llama.cpp… |
 | Dòng thời gian | Xu hướng theo chủ đề và công ty, tích lũy từ ngày đầu thu thập |
 
@@ -20,14 +21,14 @@ Trình duyệt nhớ lần ghé trước và chấm đỏ các mục mới kể 
 
 Có hai giao diện, chuyển bằng nút trên thanh đầu trang (trình duyệt ghi nhớ lựa chọn):
 
-- **Terminal** (mặc định): toàn màn hình, không cuộn trang, gồm các khung [1] Không nên bỏ lỡ, [2] Tổng quan, [3] Ngân hàng & các ngành, [4] Tất cả tin, [5] Bảo mật & vòng đời. Phím 1–5 chọn khung, `/` mở dòng lệnh (tên lệnh tiếng Anh, Tab gợi ý, ↑ ↓ gọi lại): `find <từ khóa>` (toàn trang), `industry`, `topic`, `company`, `source`, `bank` (bỏ trống tham số để xem danh sách), `model <tên>`, `retire [ngày]`, `vuln [mức|thư viện]`, `must`, `new`, `lane <nhóm>`, `day <dd/mm>`, `range 1|3|7|14`, `clear`, `go 1-5`, `theme pro|terminal`, `help`.
+- **Terminal** (mặc định): toàn màn hình, không cuộn trang, gồm các khung [1] Không nên bỏ lỡ, [2] Tổng quan, [3] Ngân hàng & các ngành, [4] Tất cả tin, [5] Bảo mật, [6] Vòng đời model. Phím 1–6 chọn khung, `/` mở dòng lệnh (tên lệnh tiếng Anh, Tab gợi ý, ↑ ↓ gọi lại): `find <từ khóa>` (toàn trang), `industry`, `topic`, `company`, `source`, `bank` (bỏ trống tham số để xem danh sách), `model <tên>`, `retire [ngày]`, `vuln [mức|exploited|từ khóa]`, `threat [ai|từ khóa]`, `kev [ai|hãng]`, `must`, `new`, `lane <nhóm>`, `day <dd/mm>`, `range 1|3|7|14`, `clear`, `go 1-6`, `theme pro|terminal`, `help`.
 - **Professional**: trang cuộn, phong cách báo cáo phân tích, có chế độ sáng và tối.
 
 Bấm vào bất kỳ cột, thanh hoặc ô nào trên biểu đồ để mở danh sách tin tạo nên con số đó.
 
 ## Nguồn dữ liệu
 
-52 nguồn, khai báo trong [`src/sources.ts`](src/sources.ts):
+65 nguồn, khai báo trong [`src/sources.ts`](src/sources.ts):
 
 - **Lab:** OpenAI, Anthropic (News, Engineering), Google DeepMind, Google AI, Meta AI, Mistral, Hugging Face, NVIDIA, Microsoft Research
 - **GitHub:** Trending (tất cả, Python, TypeScript, theo tuần), repo mới nổi qua Search API
@@ -38,6 +39,7 @@ Bấm vào bất kỳ cột, thanh hoặc ô nào trên biểu đồ để mở 
 - **Báo chí:** TechCrunch, The Verge, The Decoder, MIT Technology Review
 - **Ngân hàng và tài chính:** Finextra, Banking Dive, PYMNTS, BIS, FSB
 - **Các ngành khác:** Healthcare Dive, Higher Ed Dive, EdSurge, Retail Dive, Manufacturing Dive, Utility Dive, Supply Chain Dive, Artificial Lawyer
+- **Bảo mật:** The Hacker News, BleepingComputer, SecurityWeek, Dark Reading, The Record, Krebs on Security, Microsoft Security, Unit 42, Cisco Talos, Project Zero, OWASP GenAI, Embrace The Red; CISA KEV (bản mirror chính thức của CISA trên GitHub); GitHub Advisory cho thư viện AI
 - **Bản phát hành:** 8 dự án theo dõi qua GitHub Releases
 
 ## Cách hoạt động
@@ -67,7 +69,8 @@ Mọi rule nằm trong [`src/rules.ts`](src/rules.ts):
    - Từ 3 nguồn cùng nhắc một model có phiên bản
 
    Mỗi kênh có giới hạn số mục (`MUST_LANE_CAP`) để không kênh nào chiếm hết danh sách.
-5. **Gộp tin:** cùng một URL từ nhiều nguồn được gộp thành một mục.
+5. **Gộp tin:** cùng một URL từ nhiều nguồn được gộp thành một mục; tin bảo mật cùng một mã CVE cũng được gộp.
+6. **Tin bảo mật** (`classifyThreat`): chỉ giữ tin liên quan AI hoặc sự cố lớn (đang bị khai thác, nghiêm trọng, chuỗi cung ứng, rò rỉ/ransomware); gắn nhãn theo tiêu đề. Tin không liên quan AI chỉ nằm ở khung Bảo mật, không tính vào thống kê chủ đề, công ty, ngành. "Không nên bỏ lỡ" nhận tối đa 2 tin tấn công dùng AI hoặc hệ thống AI bị tấn công thật, và 1 lỗ hổng KEV ở sản phẩm AI.
 
 ## Phát triển
 

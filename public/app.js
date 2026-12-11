@@ -894,6 +894,7 @@
     if (target.id === "skin-toggle") { setSkin(skin() === "terminal" ? "pro" : "terminal"); return; }
     if (target.dataset.centerTab) { showCenter(target.dataset.centerTab); return; }
     if (target.id === "kpi-items-button") { openSelection(); return; }
+    if (target.dataset.openLane) { openLane(target.dataset.openLane); return; }
     if (target.id === "unread-open") { openUnread(); return; }
     if (bankTheme || bank) { openBanking(bankTheme, bank); return; }
     const fromTimeline = !!target.closest(".tl-panel");
@@ -965,7 +966,7 @@
     const typing = event.target.closest?.("input, textarea, select, [contenteditable]");
     if (typing || event.metaKey || event.ctrlKey || event.altKey || skin() !== "terminal") return;
     if (event.key === "/") { event.preventDefault(); $("#cmd-input").focus(); return; }
-    if (["1", "2", "3", "4", "5"].includes(event.key)) { event.preventDefault(); focusPane(event.key); }
+    if (["1", "2", "3", "4", "5", "6"].includes(event.key)) { event.preventDefault(); focusPane(event.key); }
   });
 
   // ── Skins and panes ───────────────────────────────────────────────────────
@@ -986,8 +987,9 @@
   function focusPane(key) {
     if (key === "2") showCenter("overview");
     if (key === "4") showCenter("all");
-    if (key === "5") showCenter("risk");
-    const pane = document.getElementById(key === "4" || key === "5" ? "pane-2" : `pane-${key}`);
+    if (key === "5") showCenter("security");
+    if (key === "6") showCenter("lifecycle");
+    const pane = document.getElementById(["4", "5", "6"].includes(key) ? "pane-2" : `pane-${key}`);
     pane.focus({ preventScroll: skin() === "terminal" });
     if (skin() !== "terminal") pane.scrollIntoView({ behavior: "smooth" });
   }
@@ -1008,20 +1010,25 @@
     ["bank [hướng | ngân hàng]", "Tin AI trong ngân hàng, ví dụ bank fraud, bank jpmorgan. Bỏ trống để xem các hướng và ngân hàng."],
     ["model <tên>", "Lịch ngừng hỗ trợ và tin liên quan của một model, ví dụ model gpt-4o."],
     ["retire [số ngày]", "Model ngừng hỗ trợ trong N ngày tới, mặc định 90."],
-    ["vuln [mức | thư viện]", "Lỗ hổng bảo mật, ví dụ vuln critical, vuln high, vuln langchain."],
+    ["vuln [mức | từ khóa]", "Lỗ hổng: thư viện AI và lỗ hổng đang bị khai thác (CISA KEV). Ví dụ vuln exploited, vuln critical, vuln langchain, vuln fortinet."],
+    ["threat [ai | từ khóa]", "Tin bảo mật 14 ngày qua. threat ai: chỉ tin liên quan AI. Ví dụ threat ransomware, threat chuỗi cung ứng."],
+    ["kev [ai | hãng | sản phẩm]", "Lỗ hổng CISA xác nhận đang bị khai thác, ví dụ kev microsoft, kev ai."],
     ["must", "Danh sách không nên bỏ lỡ."],
     ["new", "Các mục mới từ lần ghé trước."],
-    ["lane <tên>", "Một nhóm tin: labs, github, models, papers, community, news, tools, banking, industry, security."],
+    ["lane <tên>", "Một nhóm tin: labs, github, models, papers, community, news, tools, banking, industry, security, threats, threats-ai, kev."],
     ["day <dd/mm | today | yesterday>", "Tin trong một ngày, ví dụ day 05/11."],
     ["range 1|3|7|14", "Đổi khoảng thời gian của biểu đồ và danh sách."],
     ["clear", "Xóa mọi bộ lọc."],
-    ["go 1-5", "Chuyển tới khung 1 đến 5."],
+    ["go 1-6", "Chuyển tới khung 1 đến 6."],
     ["theme pro | terminal", "Đổi giao diện."],
     ["help", "Danh sách lệnh. Tab để gợi ý tên lệnh, ↑ ↓ để gọi lại lệnh đã gõ."],
   ];
   const COMMAND_NAMES = COMMANDS.map(([c]) => c.split(" ")[0]);
   const SEVERITY = { critical: "NGHIÊM TRỌNG", high: "CAO", medium: "TRUNG BÌNH", low: "THẤP" };
-  const LANE_KEYS = ["must", "labs", "github", "models", "papers", "community", "news", "tools", "banking", "industry", "security"];
+  const KEV = "ĐANG BỊ KHAI THÁC";
+  const LANE_KEYS = ["must", "labs", "github", "models", "papers", "community", "news", "tools", "banking", "industry", "security", "threats", "threats-ai", "kev"];
+  /** Status boards: listed most urgent first, never re-sorted by date. */
+  const ORDERED_LANES = ["must", "security", "kev", "threats", "threats-ai"];
 
   /** A story row on the page as a drawer entry. */
   function rowEntry(node, fallbackSource = "") {
@@ -1030,7 +1037,10 @@
     const sev = $(".sev", node)?.textContent;
     const source = $(".src", node)?.textContent.trim() || fallbackSource;
     const t = Number(node.dataset.t || $("time[data-t]", node)?.dataset.t) || 0;
-    return { t, n: link.textContent.trim(), u: link.href, s: sev ? `${sev} · ${source}` : source };
+    const entry = { t, n: link.textContent.trim(), u: link.href, s: sev ? `${sev} · ${source}` : source };
+    // Security rows carry their tags, CVE ids and deadlines in the metric line: keep them searchable.
+    if (node.classList.contains("sec-row")) { const m = $(".metric", node)?.textContent.trim(); if (m) entry.m = m; }
+    return entry;
   }
   const laneEntries = (key) => {
     const section = $(`[data-lane-key="${key}"]`);
@@ -1039,6 +1049,18 @@
     return $$("li", section).map((li) => rowEntry(li, fallback)).filter(Boolean);
   };
   const advisoryEntries = () => laneEntries("security");
+  const kevEntries = () => laneEntries("kev");
+  const aiKevUrls = () => new Set($$('[data-lane-key="kev"] .row').filter((r) => r.dataset.topics.split(" ").includes("aisec")).map((r) => $("a", r)?.href));
+  const threatEntries = (aiOnly) => (aiOnly ? laneEntries("threats-ai") : [...laneEntries("threats-ai"), ...laneEntries("threats")]);
+  function openLane(key) {
+    const section = $(`[data-lane-key="${key}"]`);
+    if (!section) return key;
+    const title = $("h3", section)?.textContent || $(".pane-head, h2", section)?.textContent || key;
+    const eyebrow = $(".eyebrow", section)?.textContent;
+    const hits = laneEntries(key);
+    openDrawer(eyebrow || title, eyebrow ? title : "Toàn bộ nhóm, không theo bộ lọc", hits, "", { keepOrder: ORDERED_LANES.includes(key) });
+    return `${eyebrow || title}: ${fmt(hits.length)} mục`;
+  }
   function lifecycleEntries() {
     return $$(".life tbody tr").map((tr) => {
       const link = $(".life-model a", tr);
@@ -1165,14 +1187,34 @@
         return say(`${fmt(hits.length)} model ngừng hỗ trợ trong ${days} ngày tới`);
       }
       case "vuln": case "cve": case "security": {
-        let hits = advisoryEntries();
+        // Exploited in the wild outranks any severity score.
+        let hits = [...kevEntries(), ...advisoryEntries()];
+        const exploited = /^(exploited|kev|khai ?thac|in-?the-?wild)$/.test(fold(value));
         const level = SEVERITY[fold(value)];
-        if (level) {
-          const order = Object.values(SEVERITY);
-          hits = hits.filter((e) => order.indexOf(e.s.split(" · ")[0]) <= order.indexOf(level));
-        } else if (has) hits = matchAll(hits, value);
-        openDrawer(`vuln ${value}`.trim(), level ? `Mức ${level.toLowerCase()} trở lên · 14 ngày qua` : "14 ngày qua", hits, "", { keepOrder: true });
+        const order = [KEV, ...Object.values(SEVERITY)];
+        const rank = (e) => order.indexOf(e.s.split(" · ")[0]);
+        if (exploited) hits = hits.filter((e) => e.s.startsWith(KEV));
+        else if (level) hits = hits.filter((e) => rank(e) >= 0 && rank(e) <= order.indexOf(level));
+        else if (has) hits = matchAll(hits, value);
+        const sub = exploited ? "Đang bị khai thác (CISA KEV) · 14 ngày qua"
+          : level ? `Đang bị khai thác hoặc mức ${level.toLowerCase()} trở lên · 14 ngày qua`
+          : "Đang bị khai thác, rồi lỗ hổng thư viện AI · 14 ngày qua";
+        openDrawer(`vuln ${value}`.trim(), sub, hits, "", { keepOrder: true });
         return say(`${fmt(hits.length)} lỗ hổng`);
+      }
+      case "kev": case "exploited": {
+        let hits = kevEntries();
+        if (fold(value) === "ai") { const ai = aiKevUrls(); hits = hits.filter((e) => ai.has(e.u)); }
+        else if (has) hits = matchAll(hits, value);
+        openDrawer(`kev ${value}`.trim(), "Lỗ hổng CISA xác nhận đang bị khai thác · 14 ngày qua", hits, "", { keepOrder: true });
+        return say(`${fmt(hits.length)} lỗ hổng đang bị khai thác`);
+      }
+      case "threat": case "threats": case "attack": case "attacks": {
+        const aiOnly = fold(value) === "ai";
+        let hits = threatEntries(aiOnly);
+        if (has && !aiOnly) hits = matchAll(hits, value);
+        openDrawer(`threat ${value}`.trim(), aiOnly ? "Tin bảo mật liên quan AI · 14 ngày qua" : "Tin bảo mật, liên quan AI trước · 14 ngày qua", hits, "", { keepOrder: true });
+        return say(`${fmt(hits.length)} tin bảo mật`);
       }
       case "must": {
         const hits = laneEntries("must");
@@ -1181,13 +1223,9 @@
       }
       case "new": case "unread": openUnread(); return say("Các mục mới từ lần ghé trước");
       case "lane": {
-        const key = LANE_KEYS.find((k) => k.startsWith(fold(value)));
+        const key = LANE_KEYS.find((k) => k === fold(value)) || LANE_KEYS.find((k) => k.startsWith(fold(value)));
         if (!has || !key) return say(`lane: ${LANE_KEYS.join(", ")}`);
-        const section = $(`[data-lane-key="${key}"]`);
-        const title = $("h3", section)?.textContent || $(".pane-head, h2", section)?.textContent || key;
-        const hits = laneEntries(key);
-        openDrawer(title, "Toàn bộ nhóm, không theo bộ lọc", hits, "", { keepOrder: key === "must" || key === "security" });
-        return say(`${title}: ${fmt(hits.length)} mục`);
+        return say(openLane(key));
       }
       case "day": case "date": {
         const day = parseDay(value);
@@ -1214,7 +1252,7 @@
         return say("Đã xóa bộ lọc");
       }
       case "go": case "pane": {
-        if (!["1", "2", "3", "4", "5"].includes(value.trim())) return say("go 1 đến 5");
+        if (!["1", "2", "3", "4", "5", "6"].includes(value.trim())) return say("go 1 đến 6");
         closeDrawer();
         focusPane(value.trim());
         return say(`Khung ${value.trim()}`);

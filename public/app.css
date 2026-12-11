@@ -400,8 +400,9 @@ html:not(.js) .lane .row:nth-child(n+7) { display: none; }
 :root[data-skin="terminal"] .pane-tab[aria-selected="true"] { background: var(--phosphor); color: var(--page); }
 :root[data-skin="terminal"] .panes:not([data-center="overview"]) .pane-overview,
 :root[data-skin="terminal"] .panes:not([data-center="all"]) .pane-all,
-:root[data-skin="terminal"] .panes:not([data-center="risk"]) .pane-risk { display: none; }
-:root[data-skin="terminal"] .pane-risk { padding: 8px; }
+:root[data-skin="terminal"] .panes:not([data-center="security"]) .pane-security,
+:root[data-skin="terminal"] .panes:not([data-center="lifecycle"]) .pane-lifecycle { display: none; }
+:root[data-skin="terminal"] .pane-security, :root[data-skin="terminal"] .pane-lifecycle { padding: 8px; }
 :root[data-skin="terminal"] .pane .section-head { display: none; }
 :root[data-skin="terminal"] .pane-overview, :root[data-skin="terminal"] .pane-all { padding: 8px; }
 
@@ -507,7 +508,22 @@ html:not(.js) .lane .row:nth-child(n+7) { display: none; }
 :root[data-skin="terminal"] .drawer-action { border-radius: 0; background: var(--accent-ink); color: var(--page); }
 
 /* Security and model lifecycle. Status colours always travel with a text label. */
-.pane-risk .bento { margin-top: 20px; }
+.pane-security .bento, .pane-lifecycle .bento { margin-top: 20px; }
+/* Security headline numbers: on the page background, not the navy hero. */
+.sec-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 20px; border: 1px solid var(--line); background: var(--panel); }
+.sec-kpis .kpi, .sec-kpis .kpi:nth-child(even) { padding: 14px 16px; border: 0; border-left: 1px solid var(--line); }
+.sec-kpis .kpi:first-child { border-left: 0; }
+.sec-kpis .kpi-label, .sec-kpis .kpi-note { color: var(--ink-3); }
+.sec-kpis .kpi-value { color: var(--ink); }
+.sec-kpis .kpi-button:hover .kpi-value { color: var(--accent-ink); }
+@media (max-width: 760px) {
+  .sec-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sec-kpis .kpi:nth-child(3) { border-left: 0; }
+  .sec-kpis .kpi:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+:root[data-skin="terminal"] .sec-kpis { display: flex; flex-wrap: wrap; margin: 0 0 8px; padding: 6px 0; border: 1px solid var(--line); background: none; }
+:root[data-skin="terminal"] .sec-kpis .kpi { flex: 1 1 0; min-width: 0; padding: 2px 14px; border-top: 0; }
+:root[data-skin="terminal"] .sec-kpis .kpi-label { white-space: normal; }
 .sev { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 3px; font-family: var(--sans); font-size: 11px; font-weight: 700; letter-spacing: .03em; vertical-align: 2px; white-space: nowrap; }
 .sev-critical { background: #d03b3b; color: #fff; }
 .sev-high { background: #ec835a; color: #1a0b04; }
@@ -529,9 +545,10 @@ html:not(.js) .lane .row:nth-child(n+7) { display: none; }
 :root[data-skin="terminal"] .sev, :root[data-skin="terminal"] .life-status { border-radius: 0; }
 :root[data-skin="terminal"] .life th { background: var(--page); }
 :root:not([data-skin="terminal"]) .pane-center { display: flex; flex-direction: column; }
-:root:not([data-skin="terminal"]) .pane-risk { order: 1; }
-:root:not([data-skin="terminal"]) .pane-overview { order: 2; }
-:root:not([data-skin="terminal"]) .pane-all { order: 3; }
+:root:not([data-skin="terminal"]) .pane-security { order: 1; }
+:root:not([data-skin="terminal"]) .pane-lifecycle { order: 2; }
+:root:not([data-skin="terminal"]) .pane-overview { order: 3; }
+:root:not([data-skin="terminal"]) .pane-all { order: 4; }
 /* Three columns that always fit the card: no sideways scrolling, long ids wrap. */
 .life-wrap { overflow-x: hidden; }
 .life { table-layout: fixed; }

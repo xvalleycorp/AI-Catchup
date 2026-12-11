@@ -164,3 +164,54 @@ it("escapes feed content and neutralises unsafe URLs", () => {
   expect(html).not.toContain("<b>\"");
   expect(safeUrl("data:text/html,x")).toBe("#");
 });
+
+it("separates security from model lifecycle", () => {
+  const html = renderPage(build([item({})]), NOW);
+  expect(html).toContain('data-center-tab="security"');
+  expect(html).toContain('data-center-tab="lifecycle"');
+  expect(html.indexOf('class="pane-security"')).toBeLessThan(html.indexOf('class="pane-lifecycle"'));
+  expect(html.split('class="pane-security"')[1]!.split('class="pane-lifecycle"')[0]).not.toContain("Lịch ngừng hỗ trợ");
+});
+
+it("lists AI security news apart from other incidents and exploited CVEs", () => {
+  const s = build([
+    item({ id: "a", url_key: "1", source: "sec-securityweek", title: "AI Attacks Hit 17 States", topics: '["aisec"]', metric: "AI bị dùng để tấn công" }),
+    item({ id: "b", url_key: "2", source: "sec-bleeping", title: "Fortinet flaw exploited in attacks", metric: "Đang bị khai thác · Nghiêm trọng" }),
+    item({ id: "c", url_key: "3", source: "sec-kev", title: "CVE-2026-1 · F5 AI Guardrails SSRF", topics: '["aisec"]', metric: "ĐANG BỊ KHAI THÁC · F5 AI Guardrails · CISA yêu cầu vá trước 23/12/2026" }),
+  ]);
+  const html = renderPage(s, NOW);
+  const card = (key: string) => html.split(`data-lane-key="${key}"`)[1]!.split("</section>")[0]!;
+  expect(card("threats-ai")).toContain("AI Attacks Hit 17 States");
+  expect(card("threats-ai")).toContain('class="sev sev-critical">AI BỊ DÙNG ĐỂ TẤN CÔNG');
+  expect(card("threats-ai")).not.toContain("Fortinet");
+  expect(card("threats")).toContain("Fortinet flaw exploited in attacks");
+  expect(card("kev")).toContain('class="sev sev-critical">ĐANG BỊ KHAI THÁC');
+  expect(card("kev")).toContain("1 lỗ hổng được xác nhận đang bị khai thác, 1 ở sản phẩm AI");
+});
+
+it("keeps security news that is not about AI out of the AI charts", () => {
+  const s = build([
+    item({ id: "a", url_key: "1", source: "sec-bleeping", title: "Microsoft Exchange zero-day exploited", metric: "Đang bị khai thác" }),
+    item({ id: "b", url_key: "2", source: "sec-securityweek", title: "Hackers abuse Claude to break in", topics: '["aisec"]', metric: "AI bị dùng để tấn công" }),
+  ]);
+  const titles = s.story!.pulse.map((p) => p[5]);
+  expect(titles).toEqual(["Hackers abuse Claude to break in"]);
+  expect(s.lanes.threats.find((r) => r.id === "a")!.orgs).toEqual([]);
+});
+
+it("merges one CVE reported under different headlines", () => {
+  const s = build([
+    item({ id: "a", url_key: "1", source: "sec-thn", title: "Critical NemesIIS flaw under mass exploitation", metric: "Đang bị khai thác · CVE-2026-142748", base_score: 46 }),
+    item({ id: "b", url_key: "2", source: "sec-darkreading", title: "Microsoft NemesIIS flaw actively exploited", metric: "Đang bị khai thác · CVE-2026-142748", base_score: 40 }),
+  ]);
+  expect(s.lanes.threats).toHaveLength(1);
+  expect(s.lanes.threats[0]!.also).toEqual(["Dark Reading"]);
+});
+
+it("never shows a failed exploited-vulnerability fetch as an all-clear", () => {
+  const s = build([item({})]);
+  s.health = [{ id: "sec-kev", name: "CISA KEV", ok: false, lastOk: 0, err: "HTTP 429", count: 0 }];
+  const html = renderPage(s, NOW);
+  expect(html).toContain("Tạm thời chưa cập nhật được dữ liệu lỗ hổng bị khai thác");
+  expect(html).not.toContain("CISA chưa bổ sung lỗ hổng nào trong 14 ngày qua.");
+});
