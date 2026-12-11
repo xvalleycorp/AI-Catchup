@@ -107,7 +107,6 @@ export const SOURCES: Source[] = [
 
   // Security news: attacks that use AI or target AI systems, and major incidents
   threats("sec-thn", "The Hacker News", "https://feeds.feedburner.com/TheHackersNews"),
-  threats("sec-bleeping", "BleepingComputer", "https://www.bleepingcomputer.com/feed/"),
   threats("sec-securityweek", "SecurityWeek", "https://www.securityweek.com/feed/"),
   threats("sec-darkreading", "Dark Reading", "https://www.darkreading.com/rss.xml"),
   threats("sec-record", "The Record", "https://therecord.media/feed"),

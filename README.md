@@ -28,7 +28,7 @@ Bấm vào bất kỳ cột, thanh hoặc ô nào trên biểu đồ để mở 
 
 ## Nguồn dữ liệu
 
-65 nguồn, khai báo trong [`src/sources.ts`](src/sources.ts):
+64 nguồn, khai báo trong [`src/sources.ts`](src/sources.ts):
 
 - **Lab:** OpenAI, Anthropic (News, Engineering), Google DeepMind, Google AI, Meta AI, Mistral, Hugging Face, NVIDIA, Microsoft Research
 - **GitHub:** Trending (tất cả, Python, TypeScript, theo tuần), repo mới nổi qua Search API
@@ -39,7 +39,7 @@ Bấm vào bất kỳ cột, thanh hoặc ô nào trên biểu đồ để mở 
 - **Báo chí:** TechCrunch, The Verge, The Decoder, MIT Technology Review
 - **Ngân hàng và tài chính:** Finextra, Banking Dive, PYMNTS, BIS, FSB
 - **Các ngành khác:** Healthcare Dive, Higher Ed Dive, EdSurge, Retail Dive, Manufacturing Dive, Utility Dive, Supply Chain Dive, Artificial Lawyer
-- **Bảo mật:** The Hacker News, BleepingComputer, SecurityWeek, Dark Reading, The Record, Krebs on Security, Microsoft Security, Unit 42, Cisco Talos, Project Zero, OWASP GenAI, Embrace The Red; CISA KEV (bản mirror chính thức của CISA trên GitHub); GitHub Advisory cho thư viện AI
+- **Bảo mật:** The Hacker News, SecurityWeek, Dark Reading, The Record, Krebs on Security, Microsoft Security, Unit 42, Cisco Talos, Project Zero, OWASP GenAI, Embrace The Red; CISA KEV (bản mirror chính thức của CISA trên GitHub); GitHub Advisory cho thư viện AI
 - **Bản phát hành:** 8 dự án theo dõi qua GitHub Releases
 
 ## Cách hoạt động

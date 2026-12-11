@@ -198,7 +198,7 @@ function security(s: Snapshot, now: number): string {
         ? `${aiThreats.length} tin bảo mật liên quan AI, ${weaponised.length} vụ kẻ tấn công dùng AI`
         : "Chưa ghi nhận tin bảo mật liên quan AI trong 14 ngày",
       rows: aiThreats.map((r) => threatRow(r, now)), down: threatsDown, empty: "Không có tin bảo mật liên quan AI trong 14 ngày qua.",
-      caption: "The Hacker News, BleepingComputer, SecurityWeek, Dark Reading, The Record, Krebs, Microsoft Security, Unit 42, Cisco Talos, Project Zero, OWASP GenAI, Embrace The Red.",
+      caption: "The Hacker News, SecurityWeek, Dark Reading, The Record, Krebs, Microsoft Security, Unit 42, Cisco Talos, Project Zero, OWASP GenAI, Embrace The Red.",
     })}
     ${secCard({
       key: "kev", cls: "span-5", subject: "lỗ hổng bị khai thác", eyebrow: "Lỗ hổng bị khai thác thực tế · CISA KEV",

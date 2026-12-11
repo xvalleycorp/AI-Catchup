@@ -176,7 +176,7 @@ it("separates security from model lifecycle", () => {
 it("lists AI security news apart from other incidents and exploited CVEs", () => {
   const s = build([
     item({ id: "a", url_key: "1", source: "sec-securityweek", title: "AI Attacks Hit 17 States", topics: '["aisec"]', metric: "AI bị dùng để tấn công" }),
-    item({ id: "b", url_key: "2", source: "sec-bleeping", title: "Fortinet flaw exploited in attacks", metric: "Đang bị khai thác · Nghiêm trọng" }),
+    item({ id: "b", url_key: "2", source: "sec-thn", title: "Fortinet flaw exploited in attacks", metric: "Đang bị khai thác · Nghiêm trọng" }),
     item({ id: "c", url_key: "3", source: "sec-kev", title: "CVE-2026-1 · F5 AI Guardrails SSRF", topics: '["aisec"]', metric: "ĐANG BỊ KHAI THÁC · F5 AI Guardrails · CISA yêu cầu vá trước 23/12/2026" }),
   ]);
   const html = renderPage(s, NOW);
@@ -191,7 +191,7 @@ it("lists AI security news apart from other incidents and exploited CVEs", () =>
 
 it("keeps security news that is not about AI out of the AI charts", () => {
   const s = build([
-    item({ id: "a", url_key: "1", source: "sec-bleeping", title: "Microsoft Exchange zero-day exploited", metric: "Đang bị khai thác" }),
+    item({ id: "a", url_key: "1", source: "sec-thn", title: "Microsoft Exchange zero-day exploited", metric: "Đang bị khai thác" }),
     item({ id: "b", url_key: "2", source: "sec-securityweek", title: "Hackers abuse Claude to break in", topics: '["aisec"]', metric: "AI bị dùng để tấn công" }),
   ]);
   const titles = s.story!.pulse.map((p) => p[5]);
