@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // AI Catchup reader: runs on LLM Labs (Mac Studio M5) next to LM Studio.
 //
-// One run: check in → take the most important unread stories → read each article → ask the local model for a
+// One run: check in → take the most important unread stories → read each article → ask the local model (Qwen4 35B,
+// resident on the M5) for a
 // Vietnamese reading → post results → write the session brief when it is due → ask the site to rebuild the page.
 // The site never waits for the model; when this machine is off the page simply shows what it already has.
 //
@@ -45,7 +46,7 @@ const cfg = {
   token: process.env.AGENT_TOKEN || "",
   llm: (process.env.LLM_BASE_URL || "http://127.0.0.1:1235/v1").replace(/\/$/, ""),
   llmKey: process.env.LLM_API_KEY || "",
-  model: process.env.LLM_MODEL || "qwen3.8-27b",
+  model: process.env.LLM_MODEL || "qwen4-35b",
   requireLoaded: process.env.REQUIRE_LOADED !== "false",
   noThink: process.env.LLM_NO_THINK !== "false",
   maxItems: Number(option("--limit") || process.env.MAX_ITEMS_PER_RUN || 30),

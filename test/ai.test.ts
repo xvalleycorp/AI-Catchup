@@ -81,7 +81,7 @@ describe("readings in the snapshot", () => {
 describe("readings on the page", () => {
   it("shows the brief, summaries and impact as words, and labels them as written by AI", () => {
     const s = build([item({ id: "a", source: "openai", reasons: '["OpenAI công bố"]', ...ai({ ai_impact: 4 }) })]);
-    s.brief = resolveBrief("2026-12-16-08", NOW, "qwen3.8-27b", { title: "Ngày của agent", lede: "Mở đầu.", items: [{ text: "Điểm 1", refs: ["k"] }], watch: ["Theo dõi X"], actions: ["Rà soát Y"] }, [item(ai())] as never);
+    s.brief = resolveBrief("2026-12-16-08", NOW, "qwen4-35b", { title: "Ngày của agent", lede: "Mở đầu.", items: [{ text: "Điểm 1", refs: ["k"] }], watch: ["Theo dõi X"], actions: ["Rà soát Y"] }, [item(ai())] as never);
     const html = renderPage(s, NOW);
     expect(html).toContain("<h1>Ngày của agent</h1>");
     expect(html).toContain('<p class="deck">Mở đầu.</p>');
@@ -89,7 +89,7 @@ describe("readings on the page", () => {
     expect(html).toContain('class="ai-sum">Tóm tắt tiếng Việt.');
     expect(html).toContain('class="imp imp-4"');
     expect(html).toContain(">Quan trọng<");
-    expect(html).toContain("Qwen 3.8 27B");
+    expect(html).toContain("Qwen 4 35B");
     expect(html).toContain("có thể sai sót");
     expect(html).toContain('data-ai="a"');
     const data = JSON.parse(html.split('<script type="application/json" id="ai-data">')[1]!.split("</script>")[0]!);
@@ -111,6 +111,9 @@ describe("readings on the page", () => {
 
   it("shortens model names for the byline", () => {
     expect(modelLabel("qwen3.8-27b")).toBe("Qwen 3.8 27B");
+    expect(modelLabel("qwen4-35b")).toBe("Qwen 4 35B");
+    expect(modelLabel("qwen/qwen4-35b-a3b@8bit")).toBe("Qwen 4 35B");
+    expect(modelLabel("Qwen4-35B-Instruct-MLX-8bit")).toBe("Qwen 4 35B");
     expect(modelLabel("gemma-4")).toBe("gemma-4");
   });
 });
