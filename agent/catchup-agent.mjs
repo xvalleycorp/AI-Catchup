@@ -283,32 +283,67 @@ function touchLock() {
     /* lock removed under us: carry on */
   }
 }
-function lock() {
+/** The process holding the lock, if it is still alive. */
+function holder() {
+  let pid;
   try {
-    const age = Date.now() - statSync(LOCK).mtimeMs;
-    if (age < (cfg.maxMinutes + 10) * 60_000) return false;
-    rmSync(LOCK); // stale lock from a crashed run (a live run touches it before every story)
+    pid = Number(readFileSync(LOCK, "utf8").trim());
   } catch {
-    /* no lock */
+    return null; // no lock
+  }
+  if (!Number.isInteger(pid) || pid <= 0) return { pid: null, alive: Date.now() - statSync(LOCK).mtimeMs < (cfg.maxMinutes + 10) * 60_000 };
+  try {
+    process.kill(pid, 0); // signal 0: only asks whether the process exists
+    return { pid, alive: true };
+  } catch (e) {
+    return { pid, alive: e.code === "EPERM" };
+  }
+}
+
+function lock() {
+  const h = holder();
+  if (h?.alive) {
+    log("skipped", { reason: "previous_run_active", pid: h.pid, since: new Date(statSync(LOCK).birthtimeMs).toISOString() });
+    return false;
+  }
+  if (h) {
+    log("stale_lock_removed", { pid: h.pid }); // left by a run that was killed or crashed
+    rmSync(LOCK, { force: true });
   }
   try {
-    closeSync(openSync(LOCK, "wx"));
-    writeFileSync(LOCK, String(process.pid));
+    const fd = openSync(LOCK, "wx");
+    writeFileSync(fd, String(process.pid));
+    closeSync(fd);
     return true;
   } catch {
+    log("skipped", { reason: "previous_run_active" });
     return false;
   }
 }
 
+function unlock() {
+  try {
+    if (readFileSync(LOCK, "utf8").trim() === String(process.pid)) rmSync(LOCK, { force: true });
+  } catch {
+    /* already gone */
+  }
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  if (!lock()) {
-    log("skipped", { reason: "previous_run_active" });
-  } else {
+  if (lock()) {
+    // Ctrl-C or launchd stopping the job must not leave the lock behind.
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+      process.on(signal, () => {
+        log("stopped", { signal });
+        unlock();
+        process.exit(130);
+      });
+    }
     run()
       .catch((e) => {
         log("run_failed", { error: e.message });
         process.exitCode = 1;
       })
-      .finally(() => rmSync(LOCK, { force: true }));
+      .finally(unlock);
   }
 }
