@@ -69,6 +69,59 @@ export interface Row {
   reasons: string[];
   also: string[];
   score: number;
+  /** Groups one story across sources; joins the agent's analysis. */
+  urlKey?: string;
+  /** Reading by the local model on LLM Labs, when it has analysed this story. */
+  ai?: RowAi;
+}
+
+/** What the local agent wrote about one story. Short keys: this travels in every row of the snapshot. */
+export interface RowAi {
+  /** Vietnamese headline. */
+  vi: string | null;
+  /** Vietnamese summary, 2–4 sentences. */
+  sum: string;
+  /** Key takeaways. */
+  pts: string[];
+  /** Why it matters to an enterprise architect in a bank. */
+  why: string | null;
+  /** Impact for that reader, 1 (background) to 5 (act now). */
+  imp: number | null;
+  kind: string | null;
+  ent: string[];
+  /** True when the article itself was read, false when only the feed text was available. */
+  full: boolean;
+}
+
+/** A session brief as the agent posts it; refs are story url_keys. */
+export interface AiBriefInput {
+  title: string;
+  lede: string;
+  items: { text: string; refs: string[] }[];
+  watch: string[];
+  actions: string[];
+}
+
+/** A session brief with its references resolved to links, as the page shows it. */
+export interface AiBrief {
+  id: string;
+  createdAt: number;
+  model: string;
+  title: string;
+  lede: string;
+  items: { text: string; links: { n: string; u: string; k: string }[] }[];
+  watch: string[];
+  actions: string[];
+}
+
+/** Last check-in of the local agent; operational only, never shown on the page. */
+export interface AgentStatus {
+  lastSeen: number;
+  model: string | null;
+  version: string | null;
+  note: string | null;
+  analysed24h: number;
+  pending: number;
 }
 
 export interface MomentumBar {
@@ -127,6 +180,9 @@ export interface Snapshot {
   /** Strongest AI-in-banking stories, across every channel. */
   banking?: Row[];
   story?: Story;
+  /** Latest session brief from the local agent. */
+  brief?: AiBrief;
+  agent?: AgentStatus;
 }
 
 /** A model shutdown date as published on a provider's deprecations page. */

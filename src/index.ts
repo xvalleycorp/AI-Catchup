@@ -1,4 +1,5 @@
 export { CatchupRun } from "./workflow";
+import { handleAgent } from "./agent-api";
 import { renderPage, renderEmptyPage } from "./render";
 import { rebuildSnapshot } from "./snapshot";
 import type { Snapshot } from "./types";
@@ -59,8 +60,10 @@ async function handlePage(request: Request, env: Env, ctx: ExecutionContext, jso
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
-    if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
     const { pathname } = new URL(request.url);
+    // The local agent on LLM Labs: its own auth, never cached.
+    if (pathname.startsWith("/api/agent/")) return handleAgent(request, env);
+    if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
     try {
       if (pathname === "/") return await handlePage(request, env, ctx, false);
       if (pathname === "/api/snapshot.json" || pathname === "/api/history.json") return await handlePage(request, env, ctx, true);

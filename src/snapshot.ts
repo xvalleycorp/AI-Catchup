@@ -1,7 +1,8 @@
 import { decayed, entitiesIn, LANE_SOURCE_CAP, MUST_LANE_CAP, orgsOf, TOPICS } from "./rules";
+import { JOB_WINDOW } from "./agent-api";
 import { buildStory } from "./story";
 import { LIFECYCLE_SOURCES, SOURCE_BY_ID, SOURCES } from "./sources";
-import type { Lane, LifecycleEntry, Row, Snapshot } from "./types";
+import type { AgentStatus, AiBrief, AiBriefInput, Lane, LifecycleEntry, Row, RowAi, Snapshot } from "./types";
 
 const DAY = 86_400_000;
 const LANE_SIZE = 30;
@@ -18,6 +19,46 @@ export interface DbItem {
   id: string; source: string; url_key: string; title: string; url: string; summary: string | null;
   published_at: number; first_seen: number; last_seen: number; metric: string | null; discuss_url: string | null;
   topics: string; sectors?: string; base_score: number; reasons: string;
+  /** Joined from item_ai when the local agent has read the story. */
+  ai_summary?: string | null; ai_title?: string | null; ai_points?: string | null; ai_why?: string | null;
+  ai_impact?: number | null; ai_kind?: string | null; ai_entities?: string | null; ai_full?: number | null;
+}
+
+/** Impact the model gives a story for a bank's enterprise architect adds to its rank; 5 alone makes it must-see. */
+export const IMPACT_BONUS: Record<number, number> = { 4: 6, 5: 12 };
+export const IMPACT_REASON = "Tác động cao với ngân hàng";
+
+function parseList(raw: string | null | undefined): string[] {
+  try {
+    const v = JSON.parse(raw ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function aiOf(item: DbItem): RowAi | undefined {
+  if (!item.ai_summary) return undefined;
+  return {
+    vi: item.ai_title ?? null, sum: item.ai_summary, pts: parseList(item.ai_points), why: item.ai_why ?? null,
+    imp: item.ai_impact ?? null, kind: item.ai_kind ?? null, ent: parseList(item.ai_entities), full: item.ai_full === 1,
+  };
+}
+
+/** Brief references are url_keys; the page needs titles and links. Unknown keys are dropped. */
+export function resolveBrief(id: string, createdAt: number, model: string, input: AiBriefInput, items: DbItem[]): AiBrief {
+  const byKey = new Map<string, DbItem>();
+  for (const item of items) if (!byKey.has(item.url_key) || item.base_score > byKey.get(item.url_key)!.base_score) byKey.set(item.url_key, item);
+  return {
+    id, createdAt, model, title: input.title, lede: input.lede, watch: input.watch ?? [], actions: input.actions ?? [],
+    items: input.items.map((it) => ({
+      text: it.text,
+      links: it.refs.flatMap((k) => {
+        const item = byKey.get(k);
+        return item && /^https?:\/\//i.test(item.url) ? [{ n: item.ai_title || item.title, u: item.url, k }] : [];
+      }),
+    })),
+  };
 }
 
 const LANES: Lane[] = ["labs", "github", "models", "papers", "community", "news", "tools", "industry", "security", "threats", "kev"];
@@ -55,7 +96,14 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
       t, firstSeen: item.first_seen, live, metric: item.metric, summary: item.summary, discussUrl: item.discuss_url,
       topics, orgs: isOffTrack({ lane: source.lane, topics }) ? [] : orgsOf(item.title), sectors: JSON.parse(item.sectors ?? "[]") as string[], reasons: JSON.parse(item.reasons) as string[], also: [],
       score: decayed(item.base_score, age, source.lane),
+      urlKey: item.url_key,
     };
+    const ai = aiOf(item);
+    if (ai) {
+      row.ai = ai;
+      row.score += IMPACT_BONUS[ai.imp ?? 0] ?? 0;
+      if (ai.imp === 5 && !isOffTrack(row) && source.lane !== "tools") row.reasons = [...row.reasons, IMPACT_REASON];
+    }
 
     // Labs cross-post the same announcement under different URLs, so an identical title is the same story.
     const titleKey = item.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -74,6 +122,7 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
       top.orgs = [...new Set([...top.orgs, ...other.orgs])];
       top.sectors = [...new Set([...top.sectors, ...other.sectors])];
       top.discussUrl ??= other.discussUrl;
+      top.ai ??= other.ai;
       top.firstSeen = Math.min(top.firstSeen, other.firstSeen);
       top.t = Math.max(top.t, other.t);
       stories.set(storyKey, top);
@@ -134,6 +183,7 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
       if (kept) {
         kept.reasons = [...new Set([...kept.reasons, ...r.reasons])];
         kept.discussUrl ??= r.discussUrl;
+        kept.ai ??= r.ai;
         return false;
       }
       for (const e of entities) mustByEntity.set(e.key, r);
@@ -163,9 +213,13 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
 }
 
 export async function rebuildSnapshot(env: Env, now: number): Promise<void> {
-  const [items, statuses, oldest, lifecycle] = await env.DB.batch([
-    env.DB.prepare(`SELECT id, source, url_key, title, url, summary, published_at, first_seen, last_seen, signal, metric, discuss_url, topics, orgs, sectors, base_score, reasons
-                    FROM items WHERE published_at >= ?1 OR last_seen >= ?1 ORDER BY published_at DESC LIMIT 2500`).bind(now - 14 * DAY),
+  const [items, statuses, oldest, lifecycle, brief, agent, analysed] = await env.DB.batch([
+    env.DB.prepare(`SELECT i.id, i.source, i.url_key, i.title, i.url, i.summary, i.published_at, i.first_seen, i.last_seen, i.signal, i.metric, i.discuss_url,
+                           i.topics, i.orgs, i.sectors, i.base_score, i.reasons,
+                           a.summary_vi AS ai_summary, a.title_vi AS ai_title, a.points AS ai_points, a.why AS ai_why, a.impact AS ai_impact,
+                           a.kind AS ai_kind, a.entities AS ai_entities, a.read_full AS ai_full
+                    FROM items i LEFT JOIN item_ai a ON a.url_key = i.url_key AND a.status = 'ok'
+                    WHERE i.published_at >= ?1 OR i.last_seen >= ?1 ORDER BY i.published_at DESC LIMIT 2500`).bind(now - 14 * DAY),
     env.DB.prepare("SELECT id, last_ok, last_err, last_count FROM source_status"),
     env.DB.prepare("SELECT MIN(first_seen) AS oldest FROM items"),
     // Shutdowns from the last 30 days stay visible as "đã ngừng"; rows a page no longer lists drop out after a week.
@@ -173,6 +227,13 @@ export async function rebuildSnapshot(env: Env, now: number): Promise<void> {
                     WHERE retires_at >= ?1 AND last_seen >= ?2
                     ORDER BY retires_at < ?3, CASE WHEN retires_at >= ?3 THEN retires_at ELSE -retires_at END
                     LIMIT 80`).bind(now - 30 * DAY, now - 7 * DAY, now),
+    // A brief older than two days describes a different news cycle: better none than a stale one.
+    env.DB.prepare("SELECT id, created_at, model, body FROM briefs WHERE created_at >= ?1 ORDER BY created_at DESC LIMIT 1").bind(now - 2 * DAY),
+    env.DB.prepare("SELECT value FROM kv WHERE key = 'agent'"),
+    env.DB.prepare(`SELECT
+                      (SELECT COUNT(*) FROM item_ai WHERE status = 'ok' AND updated_at >= ?1) AS analysed,
+                      (SELECT COUNT(DISTINCT i.url_key) FROM items i LEFT JOIN item_ai a ON a.url_key = i.url_key
+                        WHERE (i.published_at >= ?2 OR i.first_seen >= ?2) AND a.url_key IS NULL) AS pending`).bind(now - DAY, now - JOB_WINDOW),
   ]);
   const snapshot = buildSnapshot(
     items!.results as unknown as DbItem[],
@@ -181,6 +242,14 @@ export async function rebuildSnapshot(env: Env, now: number): Promise<void> {
     now,
   );
   snapshot.lifecycle = lifecycle!.results as unknown as LifecycleEntry[];
+  const b = brief!.results[0] as { id: string; created_at: number; model: string; body: string } | undefined;
+  if (b) snapshot.brief = resolveBrief(b.id, b.created_at, b.model, JSON.parse(b.body) as AiBriefInput, items!.results as unknown as DbItem[]);
+  const a = agent!.results[0] as { value: string } | undefined;
+  const counts = analysed!.results[0] as { analysed: number; pending: number } | undefined;
+  if (a) {
+    const seen = JSON.parse(a.value) as Omit<AgentStatus, "analysed24h" | "pending">;
+    snapshot.agent = { ...seen, analysed24h: counts?.analysed ?? 0, pending: counts?.pending ?? 0 };
+  }
   await env.DB.prepare("INSERT INTO kv (key, value, updated_at) VALUES ('snapshot', ?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?1, updated_at = ?2")
     .bind(JSON.stringify(snapshot), now).run();
 }

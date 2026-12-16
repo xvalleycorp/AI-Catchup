@@ -6,3 +6,7 @@ node_modules/
 worker-configuration.d.ts
 *.log
 .DS_Store
+
+# Local agent config and lock (Mac Studio M5)
+agent/agent.env
+agent/.run.lock

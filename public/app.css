@@ -573,3 +573,49 @@ html:not(.js) .lane .row:nth-child(n+7) { display: none; }
   * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink-3) 45%, transparent) transparent; }
   :root[data-skin="terminal"] * { scrollbar-color: color-mix(in srgb, var(--phosphor) 30%, transparent) transparent; }
 }
+
+/* ── Readings by the local model ─────────────────────────────────────────
+   Impact travels as a word; colour only reinforces it. */
+.imp { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 3px; font-size: 11px; font-weight: 700; letter-spacing: .03em; vertical-align: 2px; white-space: nowrap; }
+.imp-5 { background: #d03b3b; color: #fff; }
+.imp-4 { background: #ec835a; color: #1a0b04; }
+.imp-3 { background: var(--accent-wash); color: var(--accent-ink); }
+.imp-1, .imp-2 { background: var(--panel-2); color: var(--ink-3); border: 1px solid var(--line); }
+.lane .imp-1, .lane .imp-2, .lane .imp-3 { display: none; }
+.ai-sum { margin-top: 5px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+.ai-why { margin-top: 4px; color: var(--ink-3); font-size: 13px; line-height: 1.45; }
+.ai-why b { color: var(--ink-2); font-weight: 600; }
+.ai-open { padding: 0; font: inherit; color: var(--accent-ink); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.ai-open:hover { text-decoration-style: solid; }
+.drawer-sum { margin-top: 4px; font-size: 13.5px; color: var(--ink-2); }
+
+.brief { margin-bottom: 20px; padding: 18px 20px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--accent-ink); }
+.brief-items { margin: 12px 0 0; padding-left: 20px; }
+.brief-items > li { padding: 6px 0; font-size: 14.5px; }
+.brief-items > li::marker { color: var(--accent-ink); font-weight: 700; }
+.brief-refs { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; }
+.brief-ref { font-size: 12.5px; color: var(--ink-3); }
+.brief-ref::before { content: "↗ "; }
+.brief-actions, .brief-watch { margin-top: 12px; }
+.brief h4, .ai-detail h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.brief-actions ul, .brief-watch ul, .ai-points { margin: 0; padding-left: 18px; font-size: 14px; }
+.brief-actions li, .brief-watch li, .ai-points li { padding: 2px 0; }
+.ai-note { margin-top: 12px; font-size: 12px; color: var(--ink-3); }
+
+.ai-detail { padding: 14px 0; font-size: 14.5px; line-height: 1.55; }
+.ai-orig { font-size: 13px; color: var(--ink-3); }
+.ai-detail-sum { margin-top: 6px; font-family: var(--serif); font-size: 17px; line-height: 1.5; }
+.ai-ent { color: var(--ink-2); font-size: 13.5px; }
+.ai-source { display: inline-block; margin-top: 14px; font-weight: 600; color: var(--accent-ink); }
+
+:root[data-skin="terminal"] .imp { border-radius: 0; }
+:root[data-skin="terminal"] .ai-sum { margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+:root[data-skin="terminal"] .ai-why { font-size: 12px; }
+:root[data-skin="terminal"] .brief { margin: 8px 10px 4px; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-left: 3px solid var(--accent-ink); }
+:root[data-skin="terminal"] .brief .eyebrow { color: var(--accent-ink); }
+:root[data-skin="terminal"] .brief-items > li, :root[data-skin="terminal"] .brief ul { font-size: 12.5px; }
+:root[data-skin="terminal"] .brief-items { padding-left: 18px; }
+:root[data-skin="terminal"] .brief-items > li { padding: 3px 0; }
+:root[data-skin="terminal"] .brief-ref { font-size: 11.5px; }
+:root[data-skin="terminal"] .ai-note { font-size: 11px; }
+:root[data-skin="terminal"] .ai-detail-sum { font-family: var(--sans); font-size: 14px; }
