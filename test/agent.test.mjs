@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeEntities, htmlToText, markdownToText, specialSource } from "../agent/extract.mjs";
-import { parseJsonReply } from "../agent/catchup-agent.mjs";
+import { envValue, parseJsonReply } from "../agent/catchup-agent.mjs";
 import { analysisMessages } from "../agent/prompts.mjs";
 
 const para = (s) => `<p>${s} ${"chi tiết ".repeat(60)}</p>`;
@@ -30,6 +30,10 @@ describe("reading an article", () => {
     expect(specialSource("https://huggingface.co/blog/post")).toBeNull();
     expect(specialSource("https://example.com/news")).toBeNull();
   });
+});
+
+describe("configuration pasted by hand", () => {
+  it.each([" abc ", '"abc"', "“abc”", "abc\r", "AGENT_TOKEN=abc", " AGENT_TOKEN=AGENT_TOKEN=abc "])("reads %j as abc", (raw) => expect(envValue("AGENT_TOKEN", raw)).toBe("abc"));
 });
 
 describe("talking to the model", () => {

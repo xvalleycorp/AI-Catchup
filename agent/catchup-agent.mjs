@@ -14,6 +14,7 @@
 // Usage: node catchup-agent.mjs [--dry-run] [--limit N] [--no-brief]
 //   --dry-run  read and analyse, print results, post nothing (to review quality before going live)
 
+import { createHash } from "node:crypto";
 import { openSync, closeSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,11 +26,18 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 // ── Configuration: agent.env next to this file, then the environment ────────
 
+/** A value as pasted by hand: no surrounding spaces, quotes or CR, and no repeated "KEY=" in front. */
+export function envValue(key, raw) {
+  let v = raw.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+  while (v.startsWith(`${key}=`)) v = v.slice(key.length + 1).trim();
+  return v;
+}
+
 function loadEnvFile(path) {
   try {
-    for (const line of readFileSync(path, "utf8").split("\n")) {
-      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-      if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+    for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+      const m = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=(.*)$/.exec(line);
+      if (m && process.env[m[1]] === undefined) process.env[m[1]] = envValue(m[1], m[2]);
     }
   } catch {
     /* optional */
@@ -43,7 +51,7 @@ const option = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i 
 
 const cfg = {
   site: (process.env.CATCHUP_URL || "https://catchup.xai.io.vn").replace(/\/$/, ""),
-  token: process.env.AGENT_TOKEN || "",
+  token: envValue("AGENT_TOKEN", process.env.AGENT_TOKEN || ""),
   llm: (process.env.LLM_BASE_URL || "http://127.0.0.1:1235/v1").replace(/\/$/, ""),
   llmKey: process.env.LLM_API_KEY || "",
   model: process.env.LLM_MODEL || "qwen4-35b",
@@ -72,6 +80,11 @@ async function site(method, path, body) {
     signal: AbortSignal.timeout(30_000),
   });
   const text = await res.text();
+  if (res.status === 401) {
+    // Compare with the fingerprint of the Worker's token without ever printing either.
+    const print = createHash("sha256").update(cfg.token).digest("hex").slice(0, 12);
+    throw new Error(`${method} ${path}: HTTP 401, token bị từ chối. Token đang dùng: ${cfg.token.length} ký tự, vân tay ${print}. Kiểm tra dòng AGENT_TOKEN trong ${join(HERE, "agent.env")} (hoặc biến môi trường AGENT_TOKEN, vốn được ưu tiên hơn file).`);
+  }
   if (!res.ok) throw new Error(`${method} ${path}: HTTP ${res.status} ${text.slice(0, 200)}`);
   return text ? JSON.parse(text) : {};
 }
