@@ -296,6 +296,56 @@ export function parseAdvisories(json: string): RawItem[] {
   });
 }
 
+interface KevEntry {
+  cveID: string;
+  vendorProject?: string;
+  product?: string;
+  vulnerabilityName?: string;
+  dateAdded: string;
+  shortDescription?: string;
+  dueDate?: string;
+  knownRansomwareCampaignUse?: string;
+}
+
+export const KEV_LABEL = "ĐANG BỊ KHAI THÁC";
+
+function vnDateUtc(ms: number): string {
+  return new Date(ms).toLocaleDateString("vi-VN", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+/**
+ * CISA Known Exploited Vulnerabilities, newest first. Ingest reads a prefix of the 2 MB catalog,
+ * so the body is closed after the last complete entry.
+ */
+export function parseKev(json: string, max = 60): RawItem[] {
+  let data: { vulnerabilities?: KevEntry[] };
+  try {
+    data = JSON.parse(json) as typeof data;
+  } catch {
+    const last = json.lastIndexOf('"cveID"');
+    const open = last < 0 ? -1 : json.lastIndexOf("{", last);
+    if (open < 0) throw new Error("CISA KEV: unexpected response");
+    data = JSON.parse(`${json.slice(0, open).trimEnd().replace(/,$/, "")}]}`) as typeof data;
+  }
+  if (!Array.isArray(data.vulnerabilities)) throw new Error("CISA KEV: unexpected response");
+  return data.vulnerabilities.slice(0, max).flatMap((v) => {
+    if (!/^CVE-\d{4}-\d{4,}$/.test(v.cveID ?? "")) return [];
+    const added = toMs(`${v.dateAdded}T00:00:00Z`);
+    const due = toMs(`${v.dueDate}T00:00:00Z`);
+    const name = cleanText(v.vulnerabilityName || `${v.vendorProject ?? ""} ${v.product ?? ""}`, 160);
+    const ransomware = v.knownRansomwareCampaignUse === "Known";
+    return [{
+      title: `${v.cveID} · ${name}`,
+      url: `https://nvd.nist.gov/vuln/detail/${v.cveID}`,
+      summary: cleanText(v.shortDescription, 280),
+      publishedAt: added,
+      signal: ransomware ? 100 : 90,
+      metric: [KEV_LABEL, cleanText(`${v.vendorProject ?? ""} ${v.product ?? ""}`, 80), ransomware ? "dùng trong ransomware" : "", due ? `CISA yêu cầu vá trước ${vnDateUtc(due)}` : ""]
+        .filter(Boolean).join(" · "),
+    }];
+  });
+}
+
 export interface LifecycleRow {
   model: string;
   retiresAt: number;
@@ -371,5 +421,6 @@ export function parseSource(source: Source, body: string): RawItem[] {
     case "anthropic": return parseAnthropic(body, source.url);
     case "meta": return parseMeta(body);
     case "gh-advisory": return parseAdvisories(body);
+    case "kev": return parseKev(body);
   }
 }

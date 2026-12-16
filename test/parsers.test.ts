@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, parseAdvisories, parseAnthropic, parseLifecycle, parseFeed, parseHn, parseMeta, parseOpenRouter, parseReleases, parseTrending } from "../src/parsers";
+import { cleanText, parseAdvisories, parseAnthropic, parseKev, parseLifecycle, parseFeed, parseHn, parseMeta, parseOpenRouter, parseReleases, parseTrending } from "../src/parsers";
 
 describe("parseFeed", () => {
   it("reads RSS with CDATA and entities", () => {
@@ -140,5 +140,32 @@ describe("parseLifecycle", () => {
   * \`gemini-3.8-pro\`
 {% /table %}`;
     expect(parseLifecycle(md)).toEqual([{ model: "gemini-3.5-pro", retiresAt: Date.parse("January 15, 2027"), replacement: "gemini-3.8-pro" }]);
+  });
+});
+
+describe("parseKev", () => {
+  const entry = (id: string, over: Record<string, string> = {}) => ({
+    cveID: id, vendorProject: "Fortinet", product: "FortiManager", vulnerabilityName: "Fortinet FortiManager Improper Authentication Vulnerability",
+    dateAdded: "2026-12-10", shortDescription: "Allows <b>unauthenticated</b> access.", dueDate: "2026-12-13", knownRansomwareCampaignUse: "Unknown", ...over,
+  });
+
+  it("reads exploited vulnerabilities with their CISA deadline", () => {
+    const json = JSON.stringify({ vulnerabilities: [entry("CVE-2026-147577"), entry("CVE-2026-142748", { knownRansomwareCampaignUse: "Known" })] });
+    const [first, second] = parseKev(json);
+    expect(first).toEqual({
+      title: "CVE-2026-147577 · Fortinet FortiManager Improper Authentication Vulnerability",
+      url: "https://nvd.nist.gov/vuln/detail/CVE-2026-147577",
+      summary: "Allows unauthenticated access.",
+      publishedAt: Date.UTC(2026, 11, 10),
+      signal: 90,
+      metric: "ĐANG BỊ KHAI THÁC · Fortinet FortiManager · CISA yêu cầu vá trước 13/12/2026",
+    });
+    expect(second?.metric).toContain("dùng trong ransomware");
+  });
+
+  it("closes a catalog cut off mid-entry and skips malformed ids", () => {
+    const full = JSON.stringify({ title: "KEV", vulnerabilities: [entry("CVE-2026-1001"), entry("not-a-cve"), entry("CVE-2026-1003")] }, null, 4);
+    const cut = full.slice(0, full.indexOf("CVE-2026-1003") + 30);
+    expect(parseKev(cut).map((i) => i.title.split(" · ")[0])).toEqual(["CVE-2026-1001"]);
   });
 });

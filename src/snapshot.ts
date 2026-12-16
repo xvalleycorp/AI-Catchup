@@ -5,6 +5,8 @@ import type { Lane, LifecycleEntry, Row, Snapshot } from "./types";
 
 const DAY = 86_400_000;
 const LANE_SIZE = 30;
+/** The security pane lists its whole 14-day window. */
+const LANE_SIZE_BY: Partial<Record<Lane, number>> = { threats: 80, kev: 60, security: 60 };
 const BANKING_SIZE = 20;
 const MUST_SIZE = 10;
 const MUST_WINDOW = 7 * DAY;
@@ -18,7 +20,12 @@ export interface DbItem {
   topics: string; sectors?: string; base_score: number; reasons: string;
 }
 
-const LANES: Lane[] = ["labs", "github", "models", "papers", "community", "news", "tools", "industry", "security"];
+const LANES: Lane[] = ["labs", "github", "models", "papers", "community", "news", "tools", "industry", "security", "threats", "kev"];
+
+/** Security news and exploited CVEs that are not about AI: shown in the security pane, kept out of AI statistics. */
+export function isOffTrack(row: Pick<Row, "lane" | "topics">): boolean {
+  return (row.lane === "threats" || row.lane === "kev") && !row.topics.includes("aisec");
+}
 
 export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: number; last_err: string | null; last_count: number }[], oldestSeen: number, now: number): Snapshot {
   // Group one story across sources; the strongest copy represents it.
@@ -46,13 +53,15 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
     const row: Row = {
       id: item.id, title: item.title, url: item.url, source: source.id, sourceName: source.name, lane: source.lane,
       t, firstSeen: item.first_seen, live, metric: item.metric, summary: item.summary, discussUrl: item.discuss_url,
-      topics, orgs: orgsOf(item.title), sectors: JSON.parse(item.sectors ?? "[]") as string[], reasons: JSON.parse(item.reasons) as string[], also: [],
+      topics, orgs: isOffTrack({ lane: source.lane, topics }) ? [] : orgsOf(item.title), sectors: JSON.parse(item.sectors ?? "[]") as string[], reasons: JSON.parse(item.reasons) as string[], also: [],
       score: decayed(item.base_score, age, source.lane),
     };
 
     // Labs cross-post the same announcement under different URLs, so an identical title is the same story.
     const titleKey = item.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-    const storyKey = storyByTitle.get(titleKey) ?? item.url_key;
+    // Security outlets cover one CVE under different headlines: the CVE is the story.
+    const cve = source.lane === "threats" ? /\bCVE-\d{4}-\d{4,}\b/.exec(item.metric ?? "")?.[0] : undefined;
+    const storyKey = storyByTitle.get(titleKey) ?? (cve ? `cve:${cve}` : item.url_key);
     storyByTitle.set(titleKey, storyKey);
     const existing = stories.get(storyKey);
     if (!existing) {
@@ -76,7 +85,7 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
 
   // A model named by several independent sources is news, whichever article reports it.
   for (const row of rows) {
-    if (now - row.t > ENTITY_WINDOW || row.lane === "tools") continue;
+    if (now - row.t > ENTITY_WINDOW || row.lane === "tools" || row.lane === "kev" || isOffTrack(row)) continue;
     for (const { key, name } of entitiesIn(row.title)) {
       const e = entitySources.get(key) ?? { name, sources: new Set<string>(), best: null };
       e.sources.add(row.sourceName);
@@ -110,7 +119,7 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
         return n <= cap;
       });
     }
-    lanes[lane] = lanes[lane].slice(0, LANE_SIZE);
+    lanes[lane] = lanes[lane].slice(0, LANE_SIZE_BY[lane] ?? LANE_SIZE);
   }
 
   const perLane = new Map<Lane, number>();
@@ -144,7 +153,7 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
       .sort((a, b) => b.count - a.count),
     entities: hotEntities.map((e) => ({ name: e.name, sources: e.sources.size, url: e.best?.url ?? "#" })),
     banking: rows.filter((r) => r.sectors.includes("banking")).sort(byScore).slice(0, BANKING_SIZE),
-    story: buildStory(rows, items, hotEntities.map((e) => ({ name: e.name, sources: e.sources.size })), oldestSeen, now),
+    story: buildStory(rows.filter((r) => !isOffTrack(r)), items, hotEntities.map((e) => ({ name: e.name, sources: e.sources.size })), oldestSeen, now),
     deltaReady: oldestSeen > 0 && now - oldestSeen >= 14 * DAY,
     health: [...SOURCES, ...LIFECYCLE_SOURCES.map((l) => ({ id: l.id, name: `Lịch ngừng · ${l.provider}` }))].map((s) => {
       const st = statusById.get(s.id);

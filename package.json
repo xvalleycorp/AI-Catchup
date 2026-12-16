@@ -2,6 +2,7 @@
   "name": "ai-catchup",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@12.26.0",
   "type": "module",
   "description": "Rule-based AI news radar on a single page, running on Cloudflare Workers.",
   "scripts": {
@@ -11,7 +12,7 @@
     "test": "vitest run",
     "db:local": "wrangler d1 migrations apply ai-catchup --local",
     "db:remote": "wrangler d1 migrations apply ai-catchup --remote",
-    "deploy": "npm run db:remote && wrangler deploy"
+    "deploy": "pnpm run db:remote && wrangler deploy"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

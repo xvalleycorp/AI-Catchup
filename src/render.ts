@@ -1,6 +1,6 @@
 import type { Row, Snapshot } from "./types";
 
-const ASSET_VERSION = "12";
+const ASSET_VERSION = "13";
 
 /** Next run of the 08:00 / 16:00 Vietnam schedule in wrangler.jsonc. */
 const SCAN_HOURS_VN = [8, 16];
@@ -113,12 +113,29 @@ function vnDate(ms: number): string {
   return new Date(ms).toLocaleDateString("vi-VN", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-function advisoryRow(r: Row, now: number): string {
-  const label = (r.metric ?? "").split(" · ")[0] ?? "";
-  const rest = (r.metric ?? "").split(" · ").slice(1).join(" · ");
-  const badge = SEVERITY_CLASS[label] ? `<span class="sev ${SEVERITY_CLASS[label]}">${esc(label)}</span>` : "";
-  return `<li class="row sec-row" ${rowAttrs(r)}><div class="row-title">${badge}<span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div><div class="row-meta"><span class="src">${esc(r.summary ?? "")}</span><i aria-hidden="true">·</i><time data-t="${r.t}">${timeAgo(r.t, now)}</time>${rest ? `<i aria-hidden="true">·</i><span class="metric">${esc(rest)}</span>` : ""}</div></li>`;
+const SEVERITY_ORDER = ["THẤP", "TRUNG BÌNH", "CAO", "NGHIÊM TRỌNG"];
+/** Security tags that become a coloured badge; colour always travels with the label text. */
+const THREAT_BADGE: Record<string, string> = {
+  "AI bị dùng để tấn công": "sev-critical",
+  "Nhắm vào hệ thống AI": "sev-high",
+  "Đang bị khai thác": "sev-critical",
+  "Nghiêm trọng": "sev-high",
+};
+
+/** A security row: one badge from the first segment of the metric, the rest as plain text. */
+function secRow(r: Row, now: number, src: string, badgeOf: (first: string) => string | undefined): string {
+  const [first = "", ...rest] = (r.metric ?? "").split(" · ");
+  const cls = badgeOf(first);
+  const badge = cls ? `<span class="sev ${cls}">${esc(first.toUpperCase())}</span>` : "";
+  const more = (cls ? rest : [first, ...rest]).filter(Boolean).join(" · ");
+  const tip = r.summary ? ` title="${esc(r.summary)}"` : "";
+  const also = r.also.length ? `<i aria-hidden="true">·</i><span class="also">+ ${esc(r.also.slice(0, 3).join(", "))}</span>` : "";
+  return `<li class="row sec-row" ${rowAttrs(r)}><div class="row-title">${badge}<span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div><div class="row-meta"${tip}><span class="src">${esc(src)}</span>${also}<i aria-hidden="true">·</i><time data-t="${r.t}">${timeAgo(r.t, now)}</time>${more ? `<i aria-hidden="true">·</i><span class="metric">${esc(more)}</span>` : ""}</div></li>`;
 }
+
+const advisoryRow = (r: Row, now: number) => secRow(r, now, r.summary ?? "", (first) => SEVERITY_CLASS[first]);
+const threatRow = (r: Row, now: number) => secRow(r, now, r.sourceName, (first) => THREAT_BADGE[first]);
+const kevRow = (r: Row, now: number) => secRow(r, now, r.sourceName, (first) => (first === "ĐANG BỊ KHAI THÁC" ? "sev-critical" : undefined));
 
 function lifecycleStatus(retiresAt: number, now: number): { text: string; cls: string } {
   const days = Math.ceil((retiresAt - now) / DAY_MS);
@@ -127,22 +144,94 @@ function lifecycleStatus(retiresAt: number, now: number): { text: string; cls: s
   return { text: `Còn ${days} ngày`, cls: days <= 30 ? "life-soon" : days <= 90 ? "life-near" : "life-later" };
 }
 
-function risk(s: Snapshot, now: number): string {
+/** Health of a group of feeds: a failed fetch must never read as an all-clear. */
+function feedsDown(s: Snapshot, test: (id: string) => boolean): number {
+  return s.health.filter((h) => test(h.id) && !h.ok).length;
+}
+
+function secCard(o: { key: string; cls: string; eyebrow: string; subject: string; finding: string; rows: string[]; down: number; empty: string; caption: string }): string {
+  const n = o.rows.length;
+  return `<section class="card ${o.cls} lane sec-lane" data-lane data-unfiltered data-lane-key="${o.key}">
+      <p class="eyebrow">${esc(o.eyebrow)}</p>
+      <h3 class="finding">${esc(o.down && !n ? `Tạm thời chưa cập nhật được dữ liệu ${o.subject}` : o.finding)}</h3>
+      <ol class="rows">${o.rows.join("")}</ol>
+      <p class="empty"${n ? " hidden" : ""}>${o.down ? "Chưa lấy được dữ liệu ở lần cập nhật này. Đây không có nghĩa là không có gì mới." : esc(o.empty)}</p>
+      ${o.down && n ? '<p class="caption warn">Một phần nguồn chưa cập nhật được ở lần này, danh sách có thể chưa đầy đủ.</p>' : ""}
+      <button type="button" class="more" hidden></button>
+      <p class="caption">${o.caption}</p>
+    </section>`;
+}
+
+function security(s: Snapshot, now: number): string {
   // Most severe first, then newest: the list leads with what needs action.
-  const rank = (row: Row) => ["THẤP", "TRUNG BÌNH", "CAO", "NGHIÊM TRỌNG"].indexOf((row.metric ?? "").split(" · ")[0] ?? "");
+  const rank = (row: Row) => SEVERITY_ORDER.indexOf((row.metric ?? "").split(" · ")[0] ?? "");
   const advisories = [...(s.lanes.security ?? [])].sort((a, b) => rank(b) - rank(a) || b.t - a.t);
   const serious = advisories.filter((r) => /^(NGHIÊM TRỌNG|CAO)\b/.test(r.metric ?? ""));
+  const threats = s.lanes.threats ?? [];
+  const aiThreats = threats.filter((r) => r.topics.includes("aisec"));
+  const otherThreats = threats.filter((r) => !r.topics.includes("aisec"));
+  const weaponised = aiThreats.filter((r) => (r.metric ?? "").startsWith("AI bị dùng để tấn công"));
+  const kev = [...(s.lanes.kev ?? [])].sort((a, b) => b.t - a.t || b.score - a.score);
+  const kevAi = kev.filter((r) => r.topics.includes("aisec"));
+  const kevRansom = kev.filter((r) => /ransomware/.test(r.metric ?? ""));
+  const exploitedNews = otherThreats.filter((r) => /Đang bị khai thác/.test(r.metric ?? ""));
+
+  const advisoryDown = feedsDown(s, (id) => /^sec-(pip|npm|go)$/.test(id));
+  const threatsDown = feedsDown(s, (id) => id.startsWith("sec-") && !/^sec-(pip|npm|go|kev)$/.test(id));
+  const kevDown = feedsDown(s, (id) => id === "sec-kev");
+
+  const kpi = (label: string, value: number, note: string, key: string) =>
+    `<button type="button" class="kpi kpi-button" data-open-lane="${key}"><span class="kpi-label">${esc(label)}</span><span class="kpi-value">${value}</span><span class="kpi-note">${esc(note)}</span></button>`;
+
+  return `<div class="section-head"><p class="eyebrow">Bảo mật</p><h2>Bảo mật AI &amp; lỗ hổng nghiêm trọng</h2>
+    <p>Tấn công có dùng AI, tấn công vào hệ thống AI, lỗ hổng đang bị khai thác thực tế và lỗ hổng trong thư viện AI. Các danh sách gồm toàn bộ 14 ngày qua, không theo bộ lọc thời gian ở trên.</p></div>
+  <div class="kpis sec-kpis">
+    ${kpi("Tin bảo mật liên quan AI", aiThreats.length, weaponised.length ? `${weaponised.length} vụ AI bị dùng để tấn công` : "Xem danh sách", "threats-ai")}
+    ${kpi("Lỗ hổng đang bị khai thác", kev.length, kevAi.length ? `${kevAi.length} ở sản phẩm AI` : kevRansom.length ? `${kevRansom.length} dùng trong ransomware` : "Danh mục CISA KEV", "kev")}
+    ${kpi("Lỗ hổng thư viện AI mức cao", serious.length, `${advisories.length} lỗ hổng mới`, "security")}
+    ${kpi("Sự cố lớn khác", otherThreats.length, exploitedNews.length ? `${exploitedNews.length} tin lỗ hổng bị khai thác` : "Xem danh sách", "threats")}
+  </div>
+  <div class="bento">
+    ${secCard({
+      key: "threats-ai", cls: "span-7", subject: "tin bảo mật", eyebrow: "Tin bảo mật · Liên quan AI",
+      finding: aiThreats.length
+        ? `${aiThreats.length} tin bảo mật liên quan AI, ${weaponised.length} vụ kẻ tấn công dùng AI`
+        : "Chưa ghi nhận tin bảo mật liên quan AI trong 14 ngày",
+      rows: aiThreats.map((r) => threatRow(r, now)), down: threatsDown, empty: "Không có tin bảo mật liên quan AI trong 14 ngày qua.",
+      caption: "The Hacker News, SecurityWeek, Dark Reading, The Record, Krebs, Microsoft Security, Unit 42, Cisco Talos, Project Zero, OWASP GenAI, Embrace The Red.",
+    })}
+    ${secCard({
+      key: "kev", cls: "span-5", subject: "lỗ hổng bị khai thác", eyebrow: "Lỗ hổng bị khai thác thực tế · CISA KEV",
+      finding: kev.length
+        ? `${kev.length} lỗ hổng được xác nhận đang bị khai thác${kevAi.length ? `, ${kevAi.length} ở sản phẩm AI` : ""}`
+        : "CISA chưa bổ sung lỗ hổng nào trong 14 ngày",
+      rows: kev.map((r) => kevRow(r, now)), down: kevDown, empty: "CISA chưa bổ sung lỗ hổng nào trong 14 ngày qua.",
+      caption: "Danh mục Known Exploited Vulnerabilities của CISA (Mỹ): chỉ gồm lỗ hổng đã có bằng chứng bị khai thác. Hạn vá là hạn CISA đặt cho cơ quan liên bang Mỹ, dùng làm mốc tham chiếu.",
+    })}
+    ${secCard({
+      key: "threats", cls: "span-7", subject: "tin bảo mật", eyebrow: "Tin bảo mật · Sự cố & lỗ hổng lớn khác",
+      finding: otherThreats.length
+        ? `${otherThreats.length} sự cố và lỗ hổng lớn, ${exploitedNews.length} tin lỗ hổng đang bị khai thác`
+        : "Chưa ghi nhận sự cố lớn trong 14 ngày",
+      rows: otherThreats.map((r) => threatRow(r, now)), down: threatsDown, empty: "Không có sự cố lớn trong 14 ngày qua.",
+      caption: "Chỉ giữ tin về lỗ hổng đang bị khai thác, lỗ hổng nghiêm trọng, chuỗi cung ứng phần mềm, rò rỉ dữ liệu và ransomware.",
+    })}
+    ${secCard({
+      key: "security", cls: "span-5", subject: "lỗ hổng", eyebrow: "Lỗ hổng · Thư viện AI phổ biến",
+      finding: serious.length
+        ? `${serious.length} lỗ hổng mức cao trở lên trong 14 ngày qua`
+        : advisories.length ? `${advisories.length} lỗ hổng mới, chưa có lỗ hổng mức cao` : "Chưa ghi nhận lỗ hổng mới trong 14 ngày",
+      rows: advisories.map((r) => advisoryRow(r, now)), down: advisoryDown, empty: "Không có lỗ hổng mới trong 14 ngày qua.",
+      caption: "LangChain, LlamaIndex, Transformers, vLLM, Ollama, MCP SDK, OpenAI và Anthropic SDK cùng các thư viện AI phổ biến khác. Mức độ theo đánh giá của GitHub.",
+    })}
+  </div>`;
+}
+
+function lifecycle(s: Snapshot, now: number): string {
   const life = s.lifecycle ?? [];
   const upcoming = life.filter((l) => l.retiresAt >= now);
   const within90 = upcoming.filter((l) => l.retiresAt - now <= 90 * DAY_MS);
   const next = upcoming[0];
-  // Never present a failed fetch as "no vulnerabilities": that would read as an all-clear.
-  const advisoryFeedsDown = s.health.filter((h) => h.id.startsWith("sec-") && !h.ok).length;
-  const advisoryFinding = advisoryFeedsDown && !advisories.length
-    ? "Tạm thời chưa cập nhật được dữ liệu lỗ hổng"
-    : serious.length
-    ? `${serious.length} lỗ hổng mức cao trở lên trong 14 ngày qua`
-    : advisories.length ? `${advisories.length} lỗ hổng mới, chưa có lỗ hổng mức cao` : "Chưa ghi nhận lỗ hổng mới trong 14 ngày";
   const lifeFinding = next
     ? `${within90.length} model ngừng hỗ trợ trong 90 ngày tới. Gần nhất: ${next.model} (${next.provider}) ngày ${vnDate(next.retiresAt)}`
     : "Chưa có lịch ngừng hỗ trợ nào sắp tới";
@@ -150,17 +239,8 @@ function risk(s: Snapshot, now: number): string {
     const st = lifecycleStatus(l.retiresAt, now);
     return `<tr class="${st.cls}" data-retires="${l.retiresAt}"><td class="life-date">${vnDate(l.retiresAt)}<span class="life-status">${st.text}</span></td><td class="life-model">${externalLink(l.url, esc(l.model))}<span class="life-provider">${esc(l.provider)}</span></td><td class="life-repl">${esc(l.replacement || "–")}</td></tr>`;
   }).join("");
-  return `<div class="section-head"><p class="eyebrow">Rủi ro nền tảng</p><h2>Bảo mật &amp; vòng đời nền tảng AI</h2></div>
+  return `<div class="section-head"><p class="eyebrow">Vòng đời nền tảng</p><h2>Lịch ngừng hỗ trợ model</h2></div>
   <div class="bento">
-    <section class="card span-12 lane sec-lane" data-lane data-unfiltered data-lane-key="security">
-      <p class="eyebrow">Lỗ hổng bảo mật · Thư viện AI phổ biến</p>
-      <h3 class="finding">${esc(advisoryFinding)}</h3>
-      <ol class="rows">${advisories.map((r) => advisoryRow(r, now)).join("")}</ol>
-      <p class="empty"${advisories.length ? " hidden" : ""}>${advisoryFeedsDown ? "Chưa lấy được dữ liệu lỗ hổng ở lần cập nhật này. Đây không có nghĩa là không có lỗ hổng." : "Không có lỗ hổng mới trong 14 ngày qua."}</p>
-      ${advisoryFeedsDown && advisories.length ? '<p class="caption warn">Một phần dữ liệu lỗ hổng chưa cập nhật được ở lần này, danh sách có thể chưa đầy đủ.</p>' : ""}
-      <button type="button" class="more" hidden></button>
-      <p class="caption">LangChain, LlamaIndex, Transformers, vLLM, Ollama, MCP SDK, OpenAI và Anthropic SDK cùng các thư viện AI phổ biến khác. Mức độ theo đánh giá của GitHub.</p>
-    </section>
     <section class="card span-12">
       <p class="eyebrow">Vòng đời model · Lịch ngừng hỗ trợ</p>
       <h3 class="finding">${esc(lifeFinding)}</h3>
@@ -254,9 +334,11 @@ export function renderPage(s: Snapshot, now: number): string {
     <header class="pane-head" role="tablist" aria-label="Nội dung khung giữa">
       <button type="button" class="pane-tab" role="tab" data-center-tab="overview" aria-selected="true">[2] TỔNG QUAN</button>
       <button type="button" class="pane-tab" role="tab" data-center-tab="all" aria-selected="false">[4] TẤT CẢ TIN</button>
-      <button type="button" class="pane-tab" role="tab" data-center-tab="risk" aria-selected="false">[5] BẢO MẬT &amp; VÒNG ĐỜI</button>
+      <button type="button" class="pane-tab" role="tab" data-center-tab="security" aria-selected="false">[5] BẢO MẬT</button>
+      <button type="button" class="pane-tab" role="tab" data-center-tab="lifecycle" aria-selected="false">[6] VÒNG ĐỜI MODEL</button>
     </header>
-    <div class="pane-risk">${risk(s, now)}</div>
+    <div class="pane-security">${security(s, now)}</div>
+    <div class="pane-lifecycle">${lifecycle(s, now)}</div>
     <div class="pane-overview">${charts(s)}</div>
     <div class="pane-all">
       <div class="section-head"><h2>Tất cả tin</h2></div>
@@ -272,9 +354,9 @@ export function renderPage(s: Snapshot, now: number): string {
 </main>
 <form class="cmd" id="cmd-form" role="search">
   <label for="cmd-input">catchup:~$</label>
-  <input id="cmd-input" name="cmd" autocomplete="off" spellcheck="false" placeholder="gõ lệnh, ví dụ: find openai · industry banking · model gpt-4o · help">
+  <input id="cmd-input" name="cmd" autocomplete="off" spellcheck="false" placeholder="gõ lệnh, ví dụ: find openai · threat ai · kev · model gpt-4o · help">
   <output id="cmd-out" for="cmd-input" aria-live="polite"></output>
-  <span class="cmd-keys">1–5 chọn khung · / gõ lệnh · help xem lệnh · Esc đóng</span>
+  <span class="cmd-keys">1–6 chọn khung · / gõ lệnh · help xem lệnh · Esc đóng</span>
 </form>
 <aside class="drawer" id="drawer" aria-labelledby="drawer-title" hidden>
   <header class="drawer-head">

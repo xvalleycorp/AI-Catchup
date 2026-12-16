@@ -25,6 +25,11 @@ const advisories = (id: string, name: string, ecosystem: string, packages: strin
   url: `https://api.github.com/advisories?ecosystem=${ecosystem}&affects=${packages.map(encodeURIComponent).join(",")}&sort=published&direction=desc&per_page=30`,
 });
 
+/** Security press: kept when about AI or a major incident, see classifyThreat in rules.ts. */
+const threats = (id: string, name: string, url: string, maxBytes?: number): Source => ({
+  id, name, lane: "threats", tier: 2, kind: "rss", url, ...(maxBytes ? { maxBytes } : {}),
+});
+
 /** Add, remove or tune a source here; nothing else needs to change. */
 export const SOURCES: Source[] = [
   // Official lab channels
@@ -99,6 +104,23 @@ export const SOURCES: Source[] = [
     "ollama", "llamaindex", "@huggingface/transformers", "chromadb",
   ]),
   advisories("sec-go", "GitHub Advisory", "go", ["github.com/ollama/ollama", "github.com/tmc/langchaingo"]),
+
+  // Security news: attacks that use AI or target AI systems, and major incidents
+  threats("sec-thn", "The Hacker News", "https://feeds.feedburner.com/TheHackersNews"),
+  threats("sec-securityweek", "SecurityWeek", "https://www.securityweek.com/feed/"),
+  threats("sec-darkreading", "Dark Reading", "https://www.darkreading.com/rss.xml"),
+  threats("sec-record", "The Record", "https://therecord.media/feed"),
+  threats("sec-krebs", "Krebs on Security", "https://krebsonsecurity.com/feed/"),
+  threats("sec-msft", "Microsoft Security", "https://www.microsoft.com/en-us/security/blog/feed/", 250_000),
+  threats("sec-unit42", "Unit 42", "https://unit42.paloaltonetworks.com/feed/"),
+  threats("sec-talos", "Cisco Talos", "https://blog.talosintelligence.com/rss/", 250_000),
+  threats("sec-p0", "Project Zero", "https://googleprojectzero.blogspot.com/feeds/posts/default", 250_000),
+  threats("sec-owasp-genai", "OWASP GenAI", "https://genai.owasp.org/feed/", 250_000),
+  threats("sec-embrace", "Embrace The Red", "https://embracethered.com/blog/index.xml", 250_000),
+
+  // CISA's catalog of exploited vulnerabilities, from CISA's own GitHub mirror (cisa.gov refuses automated clients).
+  // Newest first, so a prefix covers the last few weeks.
+  { id: "sec-kev", name: "CISA KEV", lane: "kev", tier: 1, kind: "kev", url: "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json", maxBytes: 160_000 },
 
   // Tool releases to watch
   release("anthropics/claude-code", "Claude Code"),

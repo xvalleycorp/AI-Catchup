@@ -1,4 +1,8 @@
-export type Lane = "labs" | "github" | "models" | "papers" | "community" | "news" | "tools" | "industry" | "security";
+/**
+ * "security" holds advisories for AI libraries, "threats" security press (AI-related attacks and major incidents),
+ * "kev" vulnerabilities CISA has confirmed are being exploited.
+ */
+export type Lane = "labs" | "github" | "models" | "papers" | "community" | "news" | "tools" | "industry" | "security" | "threats" | "kev";
 
 export type SourceKind =
   | "rss"
@@ -12,7 +16,8 @@ export type SourceKind =
   | "lobsters"
   | "anthropic"
   | "meta"
-  | "gh-advisory";
+  | "gh-advisory"
+  | "kev";
 
 export interface Source {
   id: string;

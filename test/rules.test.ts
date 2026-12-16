@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BANK_THEMES, BANKS, canonicalUrl, classify, decayed, entitiesIn, isAiRelated, orgsOf, sectorsOf, topicsOf } from "../src/rules";
+import { BANK_THEMES, BANKS, canonicalUrl, classify, classifyThreat, decayed, entitiesIn, isAiRelated, orgsOf, sectorsOf, topicsOf } from "../src/rules";
 import type { Source } from "../src/types";
 
 const src = (over: Partial<Source>): Source => ({ id: "x", name: "X", lane: "news", tier: 2, kind: "rss", url: "https://x", ...over });
@@ -143,4 +143,61 @@ it("reads banking themes and bank names from titles", () => {
 
 it("recognises Vietnamese AI wording", () => {
   expect(isAiRelated("Ứng dụng trí tuệ nhân tạo tại ngân hàng")).toBe(true);
+});
+
+describe("security news", () => {
+  const press = src({ id: "sec-x", name: "SecurityWeek", lane: "threats" });
+  const tags = (title: string, summary = "") => classifyThreat({ title, url: "https://x", summary }).tags;
+
+  it.each([
+    ["Linux Kernel Flaw Targeted in LLM-Assisted Attacks Added to CISA KEV", ["AI bị dùng để tấn công", "Đang bị khai thác"]],
+    ["AI Attacks Hit at Least 17 States' Unemployment Systems", ["AI bị dùng để tấn công"]],
+    ["Threat actors use AI-assisted framework to target Linux systems", ["AI bị dùng để tấn công"]],
+    ["Linux Bug Enables Sandbox Escape in Claude Cowork", ["Nhắm vào hệ thống AI"]],
+    ["531 Websites Try to Trick AI Coding Agents Into Handing Over Git Repositories", ["Nhắm vào hệ thống AI"]],
+    ["Critical Fortinet Flaw Allowing Unauthenticated Code Execution Under Active Exploitation", ["Đang bị khai thác", "Nghiêm trọng"]],
+    ["South Korea, Singapore, Hong Kong Scramble Following Financial Breaches", ["Rò rỉ / ransomware", "Ngành tài chính"]],
+  ])("tags %s", (title, expected) => expect(tags(title)).toEqual(expected));
+
+  it.each([
+    "ChatGPT web and Codex are experiencing outages, OpenAI is rolling out a fix",
+    "Microsoft named a Leader in the 2026 Gartner Magic Quadrant for SIEM",
+    "Xage Security Raises $65 Million to Expand Zero Trust Platform",
+    "Want to Rent an Internet Address at the White House?",
+  ])("drops %s", (title) => expect(classifyThreat({ title, url: "https://x" }).keep).toBe(false));
+
+  it("trusts an AI mention in the summary only under an attack headline", () => {
+    expect(tags("Cyber chief nominee vows to address escalating threats", "Questions about AI-powered attacks")).toEqual([]);
+    expect(tags("Fortra Confirms Cobalt Strike Disruption Was a Cyberattack", "an AI-driven intrusion")).toContain("AI bị dùng để tấn công");
+  });
+
+  it("keeps AI security in the AI trends and the rest out of them", () => {
+    const ai = classify({ title: "Hackers abuse AI coding agents to steal secrets", url: "https://x" }, press);
+    expect(ai.topics).toContain("aisec");
+    expect(ai.reasons).toEqual(["Tấn công dùng AI"]);
+    expect(ai.offTrack).toBe(false);
+    const other = classify({ title: "Attackers Exploit Critical Microsoft Exchange Zero-Day Flaw", url: "https://x", summary: "CVE-2026-145693" }, press);
+    expect(other).toMatchObject({ keep: true, topics: [], reasons: [], offTrack: true, metric: "Đang bị khai thác · Nghiêm trọng · CVE-2026-145693" });
+  });
+
+  it("never makes a weekly round-up a must-see", () => {
+    const v = classifyThreat({ title: "Recap: Exchange 0-Day, AI-Powered Attacks, Fake MCP Servers and More", url: "https://x" });
+    expect(v.keep).toBe(true);
+    expect(v.reasons).toEqual([]);
+  });
+
+  it("lists research about AI attackers without making it a must-see", () => {
+    const v = classifyThreat({ title: "Researchers Trick Offensive AI Agents Into Playing Video Games", url: "https://x" });
+    expect(v.tags).toEqual(["AI bị dùng để tấn công"]);
+    expect(v.reasons).toEqual([]);
+  });
+
+  it("flags an exploited flaw in an AI product as must-see", () => {
+    const kev = src({ id: "sec-kev", lane: "kev", kind: "kev", tier: 1 });
+    const metric = (product: string) => `ĐANG BỊ KHAI THÁC · ${product} · CISA yêu cầu vá trước 23/12/2026`;
+    const ai = classify({ title: "CVE-2026-144435 · F5 AI Guardrails and Red Team Server-Side Request Forgery Vulnerability", url: "https://x", metric: metric("F5 AI Guardrails and Red Team") }, kev);
+    expect(ai).toMatchObject({ topics: ["aisec"], reasons: ["Sản phẩm AI bị khai thác thực tế"] });
+    const other = classify({ title: "CVE-2026-0342 · Palo Alto PAN-OS Improper Verification of Cryptographic Signature Vulnerability", url: "https://x", metric: metric("Palo Alto Networks PAN-OS") }, kev);
+    expect(other).toMatchObject({ topics: [], reasons: [], offTrack: true });
+  });
 });

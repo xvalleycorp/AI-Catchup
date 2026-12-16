@@ -12,6 +12,9 @@ const quoted = (ids: string[]) => ids.map((id) => `'${id}'`).join(",");
 const UNDATED = quoted(SOURCES.filter((s) => s.live).map((s) => s.id));
 const OWN_CHANNELS = quoted(SOURCES.filter((s) => s.lane === "labs").map((s) => s.id));
 const DAILY_TRENDING = quoted(["gh-trend-all", "gh-trend-py", "gh-trend-ts"]);
+// Security news and exploited CVEs count towards the AI timeline only when they are about AI.
+const SECURITY_FEEDS = quoted(SOURCES.filter((s) => s.lane === "threats" || s.lane === "kev").map((s) => s.id));
+const AI_ONLY = `(source NOT IN (${SECURITY_FEEDS}) OR topics LIKE '%"aisec"%')`;
 
 const dayExpr = `date((published_at + ${VN_OFFSET_MS}) / 1000, 'unixepoch')`;
 
@@ -30,7 +33,7 @@ export async function rebuildHistory(env: Env, now: number): Promise<void> {
       'updatedAt', ?2,
       'totals', (SELECT json_group_array(json_array(d, c)) FROM (
         SELECT ${dayExpr} d, COUNT(DISTINCT url_key) c FROM items
-        WHERE source NOT IN (${UNDATED}) AND ${dayExpr} >= ?1 GROUP BY d ORDER BY d)),
+        WHERE source NOT IN (${UNDATED}) AND ${AI_ONLY} AND ${dayExpr} >= ?1 GROUP BY d ORDER BY d)),
       'topics', (SELECT json_group_array(json_array(d, k, c)) FROM (
         SELECT ${dayExpr} d, j.value k, COUNT(DISTINCT url_key) c FROM items, json_each(items.topics) j
         WHERE source NOT IN (${UNDATED}) AND ${dayExpr} >= ?1 GROUP BY d, k)),

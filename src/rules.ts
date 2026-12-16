@@ -35,6 +35,7 @@ export const TOPICS: { key: string; label: string; re: RegExp }[] = [
   { key: "rag", label: "RAG & memory", re: /\bRAG\b|retrieval|vector (db|database|search)|embeddings?|context (engineering|compression)|\bmemory\b/i },
   { key: "media", label: "Ảnh, video, giọng nói", re: /text-to-(speech|image|video)|speech|voice|\bvideo\b|image generation|\bsora\b|\bveo\b|multimodal|\baudio\b/i },
   { key: "robotics", label: "Robotics", re: /robot|humanoid|world model|embodied/i },
+  { key: "aisec", label: "Bảo mật AI", re: /prompt injection|jailbreak|\b(AI|LLM|GenAI|agentic)[- ](assisted|powered|driven|enabled|orchestrated) (attack|malware|phishing|intrusion|hack)\w*|\bAI (attacks?|security|red[- ]team\w*)\b|model (poisoning|theft|extraction)|data poisoning|agent hijack\w*|deepfake/i },
   { key: "safety", label: "An toàn & chính sách", re: /\bsafety\b|alignment|regulat|\bpolicy\b|\blaw(suit)?\b|copyright|\bAI Act\b|jailbreak|prompt injection|vulnerabilit|misuse|interpretability/i },
   { key: "business", label: "Kinh doanh", re: /funding|raises?\b|valuation|\bIPO\b|\bS-1\b|acqui(re|sition)|revenue|layoff|\bdeal\b|partnership/i },
 ];
@@ -163,24 +164,136 @@ const TIER_BASE: Record<Source["tier"], number> = { 1: 50, 2: 28, 3: 18 };
 const WEEKLY_THRESHOLD_FACTOR = 6;
 
 /** Keeps any one channel from filling the must-see list, however large its numbers are. */
-export const MUST_LANE_CAP: Record<Lane, number> = { labs: 4, github: 1, models: 1, community: 2, papers: 0, news: 3, tools: 0, industry: 3, security: 2 };
+export const MUST_LANE_CAP: Record<Lane, number> = { labs: 4, github: 1, models: 1, community: 2, papers: 0, news: 3, tools: 0, industry: 3, security: 1, threats: 2, kev: 1 };
 
 /** Prolific sources (OpenAI publishes daily) must not bury the others in their column. */
-export const LANE_SOURCE_CAP: Partial<Record<Lane, number>> = { labs: 6, news: 6, community: 18, industry: 6 };
+export const LANE_SOURCE_CAP: Partial<Record<Lane, number>> = { labs: 6, news: 6, community: 18, industry: 6, threats: 12 };
 
 /** Hours for a score to halve, by lane. */
-export const HALF_LIFE_H: Record<Lane, number> = { labs: 96, github: 48, models: 72, papers: 48, community: 36, news: 36, tools: 96, industry: 72, security: 168 };
+export const HALF_LIFE_H: Record<Lane, number> = { labs: 96, github: 48, models: 72, papers: 48, community: 36, news: 36, tools: 96, industry: 72, security: 168, threats: 72, kev: 168 };
+
+// ── Security news ────────────────────────────────────────────────────────────
+/** Attackers putting AI to work. Strong enough phrasing to trust in a summary, not only a title. */
+const AI_WEAPON = new RegExp(
+  [
+    "\\b(AI|LLM|GenAI|agentic|agent)[- ](assisted|powered|driven|generated|enabled|orchestrated|built|written)\\b",
+    "\\b(us(e|es|ed|ing)|abus\\w+|leverag\\w+|weaponi\\w+|turn\\w*)\\s+(an? )?(AI|LLMs?|ChatGPT|Claude|Gemini|Copilot|agentic|AI agents?|coding agents?)\\b",
+    "\\bAI (threats?|attacks?|hackers?|malware|worms?|ransomware|phishing|swarms?)\\b", "\\bagentic (AI )?(attacks?|intrusions?|threats?|swarm)\\b",
+    "autonomous (AI )?(intrusions?|attacks?|hacking)", "offensive AI", "deepfakes?", "voice clon\\w+", "\\bAI[- ](generated|crafted) (malware|phishing|code|exploits?)",
+    "uses? AI to", "\\bAI to (plan|write|generate|find|automate)",
+  ].join("|"),
+  "i",
+);
+/** Flaws in, or attacks on, AI products and the agents built on them. */
+const AI_TARGET = /prompt injection|jailbreak\w*|\bMCP\b|model context protocol|\b(AI|coding|computer[- ]use) agents?\b|\bcopilot\b|\bclaude\b|chatgpt|\bcodex\b|\bgemini\b|\bLLMs?\b|hugging ?face|langchain|langflow|langgraph|llama ?index|ollama|\bvllm\b|litellm|\bcursor\b|model (poisoning|theft|extraction)|data poisoning|\bAI (guardrails?|gateway|platform|models?|assistants?|browsers?|chatbots?|agents?|systems?|supply chain|infrastructure)\b/i;
+const EXPLOITED = /actively exploited|active(ly)? (exploitation|attacks?)|under (active |mass )?exploitation|exploited (in|as) (the wild|attacks?|zero-?days?)|exploited in attacks|exploited\b.*\bflaws?|\bzero-?days?\b|\b0-?day\b|in the wild|\bKEV\b|known exploited/i;
+const CRITICAL = /\bcritical\b|CVSS (9\.\d|10(\.0)?)\b|\bRCE\b|remote code execution|unauthenticated|zero-click|0-click/i;
+const SUPPLY_CHAIN = /supply[- ]chain|malicious (npm|pypi|packages?|extensions?)|\bnpm\b|\bpypi\b|compromised (package|library|dependency|extension)|backdoor(ed)? (package|library|release)|\bworm\b/i;
+const BREACH = /\bbreach\w*|ransomware|data (leak|theft|exposure)|stolen data|\bextortion\b|\bcyber-?attacks?\b|\bhack(ed|ers?)\b.{0,40}\b(data|systems?|networks?)\b/i;
+/** Vendor marketing, events and funding: not threat news. */
+const SEC_NOISE = /webinar|\bsponsored\b|named a leader|magic quadrant|\bforrester\b|\bpodcast\b|\braises? \$|\bfunding\b|\bacquires?\b|\bhiring\b|\bconference\b|holiday|thanksgiving|\bnewsletter\b|^(what'?s new|from first alert)/i;
+const CVE_ID = /\bCVE-\d{4}-\d{4,}\b/g;
+/** A headline about an attack or a flaw. An AI word alone (an outage, a product launch) is not security news. */
+const SEC_WORD = /vulnerab|\bflaws?\b|\bbugs?\b|exploit|attack|\bhack|hijack|\bleak|bypass|injection|escape|compromis|malicious|malware|backdoor|\bste(al|als|aling|ole|olen)\b|\bfake\b|phish|\bscams?\b|fraud|insecure|breach|CVE-|\bRCE\b|sandbox|jailbreak|poison|\btrick|intrusion|disruption|ransomware|campaign/i;
+/** Research, explainers and predictions about AI attacks: listed, but not a must-see incident. */
+const COMMENTARY = /\bresearch(ers?)?\b|\bstudy\b|\bhow to\b|what to test|predictions?\b|^why\b|\bwhy .{0,40}\bdemand|landscape|\?$/i;
+/** Weekly round-ups repeat stories already listed on their own. */
+const ROUNDUP = /\b(recap|threatsday|week in review|weekly|roundup|this week)\b/i;
+
+export const THREAT_TAGS = {
+  aiWeapon: "AI bị dùng để tấn công",
+  aiTarget: "Nhắm vào hệ thống AI",
+  exploited: "Đang bị khai thác",
+  critical: "Nghiêm trọng",
+  supplyChain: "Chuỗi cung ứng",
+  breach: "Rò rỉ / ransomware",
+  finance: "Ngành tài chính",
+} as const;
+
+export interface ThreatVerdict {
+  keep: boolean;
+  ai: boolean;
+  tags: string[];
+  cves: string[];
+  boost: number;
+  reasons: string[];
+}
+
+/**
+ * Security press is kept when it is about AI (used to attack, or attacked) or a major incident.
+ * Everything else, the bulk of a security feed, is dropped.
+ */
+export function classifyThreat(item: RawItem): ThreatVerdict {
+  const title = item.title;
+  const text = `${title} ${item.summary ?? ""}`;
+  const none: ThreatVerdict = { keep: false, ai: false, tags: [], cves: [], boost: 0, reasons: [] };
+  if (SEC_NOISE.test(title)) return none;
+  const secTitle = SEC_WORD.test(title);
+  // A summary is trusted for "AI was used" only when the headline itself is about an attack.
+  const aiWeapon = AI_WEAPON.test(title) || (secTitle && AI_WEAPON.test(item.summary ?? ""));
+  const aiTarget = !aiWeapon && secTitle && (AI_TARGET.test(title) || isAiRelated(title));
+  const roundup = ROUNDUP.test(title);
+  const exploited = EXPLOITED.test(title);
+  const critical = CRITICAL.test(title);
+  const supplyChain = SUPPLY_CHAIN.test(title);
+  const breach = BREACH.test(title);
+  const finance = SECTORS[0]!.re.test(title);
+  const ai = aiWeapon || aiTarget;
+  if (!ai && !exploited && !critical && !supplyChain && !breach) return none;
+
+  const tags: string[] = [];
+  if (aiWeapon) tags.push(THREAT_TAGS.aiWeapon);
+  if (aiTarget) tags.push(THREAT_TAGS.aiTarget);
+  if (exploited) tags.push(THREAT_TAGS.exploited);
+  if (critical) tags.push(THREAT_TAGS.critical);
+  if (supplyChain) tags.push(THREAT_TAGS.supplyChain);
+  if (breach) tags.push(THREAT_TAGS.breach);
+  if (finance) tags.push(THREAT_TAGS.finance);
+
+  const boost = (aiWeapon ? 22 : 0) + (aiTarget ? 14 : 0) + (exploited ? 12 : 0) + (critical ? 6 : 0) + (supplyChain ? 6 : 0) + (finance ? 6 : 0) - (roundup ? 12 : 0);
+  // Must-see: attackers using AI, or an AI system hit by something real (not a lab finding).
+  const reasons: string[] = [];
+  if (roundup || COMMENTARY.test(title)) { /* a digest or commentary, never a must-see on its own */ }
+  else if (aiWeapon) reasons.push("Tấn công dùng AI");
+  else if (aiTarget && (exploited || critical || supplyChain || breach)) reasons.push("Hệ thống AI bị tấn công");
+  return { keep: true, ai, tags, cves: [...new Set(text.match(CVE_ID) ?? [])].slice(0, 2), boost, reasons };
+}
+
+/** A KEV entry for an AI product: exploited in the wild, so as urgent as it gets. */
+export function isAiProduct(text: string): boolean {
+  return AI_TARGET.test(text) || isAiRelated(text);
+}
 
 export interface Classified {
   keep: boolean;
   topics: string[];
   baseScore: number;
   reasons: string[];
+  /** Replaces the item's metric line (security tags). */
+  metric?: string;
+  /** Not AI news: kept out of the topic, company and industry statistics. */
+  offTrack?: boolean;
 }
 
 export function classify(item: RawItem, source: Source): Classified {
   const text = `${item.title} ${item.summary ?? ""}`;
   const drop = { keep: false, topics: [], baseScore: 0, reasons: [] };
+  if (source.lane === "threats") {
+    const v = classifyThreat(item);
+    if (!v.keep) return drop;
+    // Only AI-related security news joins the AI topic trends; the rest stays in the security pane.
+    const topics = v.ai ? [...new Set(["aisec", ...topicsOf(text)])] : [];
+    const metric = [...v.tags, ...v.cves].join(" · ");
+    return { keep: true, topics, baseScore: TIER_BASE[source.tier] + v.boost, reasons: v.reasons, metric, offTrack: !v.ai };
+  }
+  if (source.kind === "kev") {
+    const ai = isAiProduct(`${item.title} ${(item.metric ?? "").split(" · ")[1] ?? ""}`);
+    const ransomware = /ransomware/.test(item.metric ?? "");
+    return {
+      keep: true, topics: ai ? ["aisec"] : [], baseScore: TIER_BASE[source.tier] + (ai ? 20 : 0) + (ransomware ? 6 : 0),
+      reasons: ai ? ["Sản phẩm AI bị khai thác thực tế"] : [], offTrack: !ai,
+    };
+  }
   if (source.aiFilter && !isAiRelated(source.aiInTitle ? item.title : text)) return drop;
   if (source.kind === "hf-models" && HF_REUPLOAD.test(item.title)) return drop;
 
