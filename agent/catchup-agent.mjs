@@ -11,11 +11,13 @@
 //   • sends one request at a time, with a pause between stories;
 //   • stops after MAX_ITEMS_PER_RUN stories or MAX_RUN_MINUTES, whichever comes first.
 //
-// Usage: node catchup-agent.mjs [--dry-run] [--limit N] [--no-brief]
-//   --dry-run  read and analyse, print results, post nothing (to review quality before going live)
+// Usage: node catchup-agent.mjs [--dry-run] [--limit N] [--no-brief] [--backfill [--minutes N]]
+//   --dry-run   read and analyse, print results, post nothing (to review quality before going live)
+//   --backfill  read every unread story of the last 14 days (the whole page), most important first, in batches;
+//               runs until done or --minutes N; safe to stop and start again
 
 import { createHash } from "node:crypto";
-import { openSync, closeSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { openSync, closeSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readArticle } from "./extract.mjs";
@@ -63,6 +65,9 @@ const cfg = {
   pauseMs: Number(process.env.PAUSE_MS || 1500),
   timeoutMs: Number(process.env.LLM_TIMEOUT_MS || 180_000),
   dryRun: flag("--dry-run"),
+  backfill: flag("--backfill"),
+  /** 0 = until everything in the last 14 days is read. */
+  backfillMinutes: Number(option("--minutes") || process.env.BACKFILL_MINUTES || 0),
   brief: !flag("--no-brief"),
   githubToken: process.env.GITHUB_TOKEN || "",
 };
@@ -171,9 +176,21 @@ async function writeBrief(model) {
   log("brief_posted", { id: r.id, items: value.items.length });
 }
 
+async function publish(final = true) {
+  let r = await site("POST", "/api/agent/publish").catch((e) => ({ error: e.message }));
+  // The site rebuilds at most once a minute; the last publish of a run must not be lost to that.
+  if (r.skipped === "recent" && final) {
+    await sleep(61_000);
+    r = await site("POST", "/api/agent/publish").catch((e) => ({ error: e.message }));
+  }
+  log("publish", r);
+}
+
 async function run() {
   if (!cfg.token) throw new Error("Thiếu AGENT_TOKEN (agent/agent.env).");
-  const deadline = Date.now() + cfg.maxMinutes * 60_000;
+  const minutes = cfg.backfill ? cfg.backfillMinutes : cfg.maxMinutes;
+  const deadline = minutes > 0 ? Date.now() + minutes * 60_000 : Infinity;
+  const days = cfg.backfill ? 14 : 3;
 
   const { id: model, why } = await loadedModel();
   if (!model) {
@@ -182,13 +199,12 @@ async function run() {
     return;
   }
 
-  const queue = await site("GET", `/api/agent/jobs?limit=${cfg.maxItems}&v=${PROMPT_VERSION}`);
-  log("run_started", { model, jobs: queue.jobs.length, briefDue: queue.briefDue, session: queue.scan?.session, dryRun: cfg.dryRun });
-  await heartbeat(`run: ${queue.jobs.length} tin chờ`, model);
-
   const pending = [];
   let done = 0;
   let failed = 0;
+  let published = 0;
+  let briefed = false;
+  let stop = false;
   const flush = async () => {
     if (!pending.length) return;
     const batch = pending.splice(0);
@@ -199,52 +215,79 @@ async function run() {
     const r = await site("POST", "/api/agent/results", { model, promptVersion: PROMPT_VERSION, results: batch });
     log("results_posted", r);
   };
-
-  for (const job of queue.jobs) {
-    if (Date.now() > deadline) { log("time_budget_reached"); break; }
-    try {
-      pending.push(await analyse(model, job));
-      done++;
-    } catch (e) {
-      failed++;
-      log("analysis_failed", { key: job.key, url: job.url, error: e.message });
-      // The lab went away mid-run: stop instead of failing every remaining story, and count nothing against them.
-      if (/ECONNREFUSED|fetch failed|LLM HTTP 5\d\d|abort|timeout/i.test(e.message) && !(await loadedModel()).id) { log("lab_gone"); break; }
-      pending.push({ key: job.key, ok: false, error: e.message });
-    }
-    if (pending.length >= 5) await flush();
-    await sleep(cfg.pauseMs);
-  }
-  await flush();
-
-  // The brief waits until every must-see story of the session has been read.
   const must = (j) => Boolean(j?.mustReasons?.length);
-  const leftMust = queue.jobs.slice(done + failed).some(must) || (queue.jobs.length >= cfg.maxItems && must(queue.jobs.at(-1)));
-  let briefed = false;
-  if (cfg.brief && queue.briefDue && !leftMust && Date.now() < deadline) {
-    try {
-      await writeBrief(model);
-      briefed = true;
-    } catch (e) {
-      log("brief_failed", { error: e.message });
+
+  // A scheduled run takes one batch. A backfill keeps taking batches (most important first) until nothing is left,
+  // publishing after each so the page fills in as it goes. Stopping it (Ctrl-C) loses at most five readings.
+  let budget = cfg.backfill ? Infinity : cfg.maxItems;
+  for (let round = 0; budget > 0 && !stop; round++) {
+    const limit = Math.min(50, budget);
+    const queue = await site("GET", `/api/agent/jobs?limit=${limit}&v=${PROMPT_VERSION}&days=${days}`);
+    if (round === 0) {
+      log("run_started", { model, jobs: queue.jobs.length, days, backfill: cfg.backfill, briefDue: queue.briefDue, session: queue.scan?.session, dryRun: cfg.dryRun });
+      await heartbeat(`${cfg.backfill ? "backfill" : "run"}: ${queue.jobs.length} tin chờ`, model);
+    }
+    if (!queue.jobs.length) break;
+
+    let handled = 0;
+    for (const job of queue.jobs) {
+      if (Date.now() > deadline) { log("time_budget_reached"); stop = true; break; }
+      touchLock();
+      try {
+        pending.push(await analyse(model, job));
+        done++;
+      } catch (e) {
+        failed++;
+        log("analysis_failed", { key: job.key, url: job.url, error: e.message });
+        // The lab went away mid-run: stop instead of failing every remaining story, and count nothing against them.
+        if (/ECONNREFUSED|fetch failed|LLM HTTP 5\d\d|abort|timeout/i.test(e.message) && !(await loadedModel()).id) { log("lab_gone"); stop = true; break; }
+        pending.push({ key: job.key, ok: false, error: e.message });
+      }
+      handled++;
+      budget--;
+      if (pending.length >= 5) await flush();
+      await sleep(cfg.pauseMs);
+    }
+    await flush();
+
+    // The brief waits until every must-see story has been read; jobs come must-see first.
+    const leftMust = queue.jobs.slice(handled).some(must) || (queue.jobs.length >= limit && must(queue.jobs.at(-1)));
+    if (cfg.brief && queue.briefDue && !briefed && !leftMust && Date.now() < deadline) {
+      try {
+        await writeBrief(model);
+        briefed = true;
+      } catch (e) {
+        log("brief_failed", { error: e.message });
+      }
+    }
+    if (cfg.dryRun) break; // nothing was posted, so the next batch would be the same stories
+    if (cfg.backfill && (done > published || briefed)) {
+      log("backfill_progress", { done, failed });
+      await publish(false);
+      published = done;
     }
   }
 
-  if (!cfg.dryRun && (done > 0 || briefed)) {
-    const r = await site("POST", "/api/agent/publish").catch((e) => ({ error: e.message }));
-    log("publish", r);
-  }
+  if (!cfg.dryRun && (done > published || (briefed && !cfg.backfill))) await publish();
   await heartbeat(`ok: ${done} tin, ${failed} lỗi${briefed ? ", đã viết bản tin" : ""}`, model);
   log("run_finished", { done, failed, briefed });
 }
 
 // launchd may start a run while the previous one is still going: one at a time.
 const LOCK = join(HERE, ".run.lock");
+function touchLock() {
+  try {
+    const t = new Date();
+    utimesSync(LOCK, t, t);
+  } catch {
+    /* lock removed under us: carry on */
+  }
+}
 function lock() {
   try {
     const age = Date.now() - statSync(LOCK).mtimeMs;
     if (age < (cfg.maxMinutes + 10) * 60_000) return false;
-    rmSync(LOCK); // stale lock from a crashed run
+    rmSync(LOCK); // stale lock from a crashed run (a live run touches it before every story)
   } catch {
     /* no lock */
   }

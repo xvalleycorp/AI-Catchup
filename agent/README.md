@@ -51,6 +51,21 @@ tail -f ~/Library/Logs/dxa-catchup-agent.log
 
 Tuỳ chọn khi chạy tay: `--dry-run` (không gửi gì), `--limit N`, `--no-brief`.
 
+### Đọc toàn bộ lần đầu (backfill)
+
+Lịch chạy định kỳ chỉ đọc tin của 3 ngày gần nhất. Lần đầu, chạy tay một lần để đọc mọi tin của 14 ngày mà trang đang hiển thị:
+
+```bash
+node catchup-agent.mjs --backfill               # chạy đến khi hết tin
+node catchup-agent.mjs --backfill --minutes 120 # hoặc giới hạn thời gian, lần sau chạy tiếp
+```
+
+- Đọc theo thứ tự quan trọng: tin "Không nên bỏ lỡ" trước, sau đó theo điểm.
+- Lấy từng lô 50 tin. Sau mỗi lô, trang được cập nhật (chậm thêm tối đa 10 phút do edge cache).
+- Dừng được bất cứ lúc nào bằng Ctrl-C, mất tối đa 5 kết quả. Chạy lại sẽ tiếp từ chỗ dừng.
+- Trong lúc backfill, lịch launchd tự bỏ qua lượt của nó nhờ khoá chung `.run.lock`, nên M5 không bị gọi hai luồng cùng lúc.
+- Mỗi tin mất khoảng 10–30 giây tuỳ tốc độ model. Thời gian thực tế xem ở trường `ms` của các dòng `analysed` trong log.
+
 ## Phía Worker (một lần)
 
 ```bash
