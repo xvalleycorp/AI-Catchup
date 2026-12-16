@@ -3,7 +3,7 @@
 // The agent pulls work and pushes results: the Worker never calls or waits for a model, so the page keeps
 // running on Workers Free and stays complete when the lab is off. Every route needs the AGENT_TOKEN secret.
 //
-//   GET  /api/agent/jobs?limit=&v=   stories still to read, most important first; says when a brief is due
+//   GET  /api/agent/jobs?limit=&v=&days=   stories still to read, most important first; says when a brief is due
 //   POST /api/agent/results          analyses (or failures) for those stories
 //   GET  /api/agent/brief-input      analysed stories of the last day, for the session brief
 //   POST /api/agent/brief            the session brief
@@ -14,8 +14,9 @@ import { SOURCE_BY_ID } from "./sources";
 import type { AiBriefInput } from "./types";
 
 const DAY = 86_400_000;
-/** Stories older than this are not worth a model's time any more. */
+/** Scheduled runs read the last 3 days; a backfill may ask for up to the 14 days the page shows. */
 export const JOB_WINDOW = 3 * DAY;
+const MAX_JOB_DAYS = 14;
 const MAX_JOBS = 50;
 const MAX_RESULTS = 50;
 const MAX_ATTEMPTS = 3;
@@ -142,7 +143,7 @@ const JOBS_SQL = `
 SELECT i.url_key AS key, i.source, i.title, i.url, i.summary, i.metric, i.published_at AS publishedAt, i.reasons, i.topics,
        MAX(i.base_score + CASE WHEN i.reasons != '[]' THEN 1000 ELSE 0 END) AS priority
 FROM items i LEFT JOIN item_ai a ON a.url_key = i.url_key
-WHERE (i.published_at >= ?1 OR i.first_seen >= ?1)
+WHERE (i.published_at >= ?1 OR i.first_seen >= ?1 OR i.last_seen >= ?1)
   AND (a.url_key IS NULL
        OR (a.status = 'ok' AND a.prompt_version < ?2 AND a.attempts < ${MAX_ATTEMPTS})
        OR (a.status = 'failed' AND a.attempts < ${MAX_ATTEMPTS} AND a.updated_at < ?3))
@@ -157,8 +158,9 @@ async function lastScan(env: Env): Promise<number> {
 async function jobs(url: URL, env: Env, now: number): Promise<Response> {
   const limit = Math.min(MAX_JOBS, Math.max(1, Number(url.searchParams.get("limit")) || 20));
   const version = Math.max(0, Number(url.searchParams.get("v")) || 0);
+  const days = Math.min(MAX_JOB_DAYS, Math.max(1, Number(url.searchParams.get("days")) || JOB_WINDOW / DAY));
   const [rows, scan, brief] = await Promise.all([
-    env.DB.prepare(JOBS_SQL).bind(now - JOB_WINDOW, version, now - RETRY_AFTER, limit).all<Record<string, unknown>>(),
+    env.DB.prepare(JOBS_SQL).bind(now - days * DAY, version, now - RETRY_AFTER, limit).all<Record<string, unknown>>(),
     lastScan(env),
     env.DB.prepare("SELECT MAX(created_at) AS t FROM briefs").first<number>("t"),
   ]);

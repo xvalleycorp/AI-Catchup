@@ -76,9 +76,9 @@ function mustRow(r: Row, now: number): string {
   return `<li class="row must-row" ${rowAttrs(r)}><span class="rank" aria-hidden="true"></span><div class="must-body"><div class="reasons">${impactBadge(r.ai)}${reasons}</div><div class="row-title"><span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div>${summary}<div class="row-meta">${rowMeta(r, now)}${aiButton(r)}</div></div></li>`;
 }
 
-/** Short model name for the byline: "qwen3.8-27b" → "Qwen 3.8 27B". */
+/** Short model name for the byline: "qwen/qwen4-35b-a3b@8bit" → "Qwen 4 35B". */
 export function modelLabel(model: string): string {
-  const m = /^qwen\s*([\d.]+)[-\s]*(\d+b)/i.exec(model);
+  const m = /(?:^|\/)qwen[-\s]*([\d.]+)[-\s]*(\d+b)\b/i.exec(model);
   return m ? `Qwen ${m[1]} ${m[2]!.toUpperCase()}` : model;
 }
 

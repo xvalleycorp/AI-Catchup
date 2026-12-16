@@ -9,7 +9,7 @@ Mac Studio M5                                     Cloudflare (gói Free)
 │ catchup-agent.mjs ────────────┼───────────────▶ │  /api/agent/* (AGENT_TOKEN)  │
 │   │ tải bài gốc (Internet)    │  POST results   │  D1: item_ai, briefs         │
 │   ▼                           │  POST brief     │  Workflow: dựng lại trang    │
-│ LM Studio :1235 (qwen3.8-27b) │  POST publish   │                              │
+│ LM Studio :1235 (qwen4-35b)   │  POST publish   │                              │
 └───────────────────────────────┘ ──────────────▶ └──────────────────────────────┘
 ```
 
@@ -17,7 +17,7 @@ Worker không gọi model và không phải chờ model. Khi M5 tắt, trang v�
 
 ## Mỗi lượt chạy
 
-1. Kiểm tra LM Studio (`/api/v0/models`). Model `LLM_MODEL` **phải đang được nạp sẵn**. Nếu chưa, agent bỏ qua lượt này; agent không bao giờ tự nạp hay gỡ model.
+1. Kiểm tra LM Studio (`/api/v0/models`). Model `LLM_MODEL` (mặc định `qwen4-35b`, model thường trực trên M5; khớp theo một phần tên, không phân biệt hoa thường, xem bằng `lms ps`) **phải đang được nạp sẵn**. Nếu chưa, agent bỏ qua lượt này; agent không bao giờ tự nạp hay gỡ model.
 2. Lấy tối đa `MAX_ITEMS_PER_RUN` tin chưa đọc trong 3 ngày gần nhất. Tin "Không nên bỏ lỡ" được xử lý trước.
 3. Đọc từng tin, **tuần tự từng tin một**:
    - Tải bài gốc. Với GitHub thì đọc README hoặc release notes, Hugging Face đọc model card, arXiv và HF Papers đọc abstract.
@@ -50,6 +50,21 @@ tail -f ~/Library/Logs/dxa-catchup-agent.log
 ```
 
 Tuỳ chọn khi chạy tay: `--dry-run` (không gửi gì), `--limit N`, `--no-brief`.
+
+### Đọc toàn bộ lần đầu (backfill)
+
+Lịch chạy định kỳ chỉ đọc tin của 3 ngày gần nhất. Lần đầu, chạy tay một lần để đọc mọi tin của 14 ngày mà trang đang hiển thị:
+
+```bash
+node catchup-agent.mjs --backfill               # chạy đến khi hết tin
+node catchup-agent.mjs --backfill --minutes 120 # hoặc giới hạn thời gian, lần sau chạy tiếp
+```
+
+- Đọc theo thứ tự quan trọng: tin "Không nên bỏ lỡ" trước, sau đó theo điểm.
+- Lấy từng lô 50 tin. Sau mỗi lô, trang được cập nhật (chậm thêm tối đa 10 phút do edge cache).
+- Dừng được bất cứ lúc nào bằng Ctrl-C, mất tối đa 5 kết quả. Chạy lại sẽ tiếp từ chỗ dừng.
+- Trong lúc backfill, lịch launchd tự bỏ qua lượt của nó nhờ khoá chung `.run.lock`, nên M5 không bị gọi hai luồng cùng lúc.
+- Mỗi tin mất khoảng 10–30 giây tuỳ tốc độ model. Thời gian thực tế xem ở trường `ms` của các dòng `analysed` trong log.
 
 ## Phía Worker (một lần)
 
