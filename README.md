@@ -1,6 +1,6 @@
 # AI Catchup
 
-Toàn cảnh AI trên một trang: tin từ các lab, repo đang lên, model mới, paper và thảo luận cộng đồng. Chọn lọc hoàn toàn bằng rule, không dùng AI.
+Toàn cảnh AI trên một trang: tin từ các lab, repo đang lên, model mới, paper và thảo luận cộng đồng. Việc chọn lọc tin làm hoàn toàn bằng rule. Việc đọc, tóm tắt tiếng Việt, đánh giá tác động và viết bản tin do model chạy tại chỗ trên LLM Labs (Mac Studio M5) đảm nhận, qua [agent](agent/README.md).
 
 **Xem tại: [catchup.xai.io.vn](https://catchup.xai.io.vn)**
 
@@ -8,7 +8,8 @@ Toàn cảnh AI trên một trang: tin từ các lab, repo đang lên, model m�
 
 | Khu vực | Nội dung |
 | --- | --- |
-| Không nên bỏ lỡ | Tối đa 10 mục đạt ngưỡng quan trọng, kèm lý do chọn |
+| Bản tin | Tiêu đề, đoạn mở đầu, 4–6 điểm chính kèm link, gợi ý việc cho EA ngân hàng và điều cần theo dõi. Do AI viết mỗi phiên |
+| Không nên bỏ lỡ | Tối đa 10 mục đạt ngưỡng quan trọng, kèm lý do chọn, tóm tắt tiếng Việt và mức tác động |
 | Xu hướng | Số mục theo chủ đề trong 7 ngày, các model được nhiều nguồn nhắc đến. Bấm chủ đề để lọc cả trang |
 | 6 cột theo kênh | Lab, GitHub, Model, Paper, Cộng đồng, Báo chí và phân tích |
 | AI trong các ngành | So sánh 9 ngành, đào sâu ngân hàng theo hướng ứng dụng và tên ngân hàng |
@@ -17,11 +18,13 @@ Toàn cảnh AI trên một trang: tin từ các lab, repo đang lên, model m�
 | Bản phát hành công cụ | Bản ổn định mới nhất của Claude Code, Codex CLI, Ollama, llama.cpp… |
 | Dòng thời gian | Xu hướng theo chủ đề và công ty, tích lũy từ ngày đầu thu thập |
 
+Tin đã được AI đọc có nút **tóm tắt**: tiêu đề tiếng Việt, tóm tắt, ý chính, vì sao quan trọng với ngân hàng, các bên được nhắc đến. Mức tác động (Tham khảo → Cần hành động) hiện bằng chữ. Trang luôn ghi rõ phần nào do AI viết.
+
 Trình duyệt nhớ lần ghé trước và chấm đỏ các mục mới kể từ đó.
 
 Có hai giao diện, chuyển bằng nút trên thanh đầu trang (trình duyệt ghi nhớ lựa chọn):
 
-- **Terminal** (mặc định): toàn màn hình, không cuộn trang, gồm các khung [1] Không nên bỏ lỡ, [2] Tổng quan, [3] Ngân hàng & các ngành, [4] Tất cả tin, [5] Bảo mật, [6] Vòng đời model. Phím 1–6 chọn khung, `/` mở dòng lệnh (tên lệnh tiếng Anh, Tab gợi ý, ↑ ↓ gọi lại): `find <từ khóa>` (toàn trang), `industry`, `topic`, `company`, `source`, `bank` (bỏ trống tham số để xem danh sách), `model <tên>`, `retire [ngày]`, `vuln [mức|exploited|từ khóa]`, `threat [ai|từ khóa]`, `kev [ai|hãng]`, `must`, `new`, `lane <nhóm>`, `day <dd/mm>`, `range 1|3|7|14`, `clear`, `go 1-6`, `theme pro|terminal`, `help`.
+- **Terminal** (mặc định): toàn màn hình, không cuộn trang, gồm các khung [1] Không nên bỏ lỡ, [2] Tổng quan, [3] Ngân hàng & các ngành, [4] Tất cả tin, [5] Bảo mật, [6] Vòng đời model. Phím 1–6 chọn khung, `/` mở dòng lệnh (tên lệnh tiếng Anh, Tab gợi ý, ↑ ↓ gọi lại): `find <từ khóa>` (toàn trang), `industry`, `topic`, `company`, `source`, `bank` (bỏ trống tham số để xem danh sách), `model <tên>`, `retire [ngày]`, `vuln [mức|exploited|từ khóa]`, `threat [ai|từ khóa]`, `kev [ai|hãng]`, `must`, `brief`, `impact [1-5]`, `read <từ khóa>`, `new`, `lane <nhóm>`, `day <dd/mm>`, `range 1|3|7|14`, `clear`, `go 1-6`, `theme pro|terminal`, `help`.
 - **Professional**: trang cuộn, phong cách báo cáo phân tích, có chế độ sáng và tối.
 
 Bấm vào bất kỳ cột, thanh hoặc ô nào trên biểu đồ để mở danh sách tin tạo nên con số đó.
@@ -49,8 +52,11 @@ Cron 08:00 và 16:00 (giờ Việt Nam)
   └─ Workflow CatchupRun
        ├─ mỗi nguồn một step: tải → phân tích → áp rule → ghi D1
        └─ step cuối: dựng snapshot của trang
+Agent trên M5 (15 phút/lần) → /api/agent/* → D1 item_ai, briefs → Workflow chỉ dựng lại snapshot
 Người xem → Worker → snapshot → HTML (cache 10 phút ở edge)
 ```
+
+Worker không gọi model. Agent trên M5 kéo việc về, tự đọc bài và gửi kết quả lên, nên Worker vẫn chạy trong gói Free, và trang vẫn đầy đủ khi M5 tắt. Chi tiết ở [agent/README.md](agent/README.md).
 
 Mỗi nguồn chạy trong một step riêng của [Cloudflare Workflows](https://developers.cloudflare.com/workflows/), nên có ngân sách CPU riêng, tự retry, và một nguồn lỗi không ảnh hưởng các nguồn khác. Toàn bộ chạy được trên gói Workers Free.
 
@@ -110,6 +116,13 @@ Thêm một dòng vào [`src/sources.ts`](src/sources.ts). Nguồn có RSS hoặ
 ## Lịch sử
 
 Dữ liệu không bị xóa. `items` giữ mọi tin, `signal_history` ghi giá trị sao, điểm và trending theo từng ngày. Bảng này không thể dựng lại về sau, nên nó bắt đầu ghi ngay từ khi triển khai.
+
+## Phân tích bằng model nội bộ
+
+- Mỗi URL được đọc một lần (`item_ai`, khoá theo `url_key`), dùng chung cho mọi nguồn cùng dẫn URL đó.
+- Mức tác động 4 cộng 6 điểm, mức 5 cộng 12 điểm vào thứ hạng. Riêng mức 5 thêm lý do "Tác động cao với ngân hàng", nên tin có thể vào "Không nên bỏ lỡ" (vẫn theo giới hạn mỗi kênh, và không áp dụng cho tin bảo mật ngoài AI).
+- Chữ do model viết được làm sạch ở Worker: chỉ nhận chuỗi, giới hạn độ dài, bỏ ký tự điều khiển và khối `<think>`, escape khi hiển thị.
+- API cho agent (`/api/agent/*`) cần secret `AGENT_TOKEN`; xem [agent/README.md](agent/README.md).
 
 ## API
 

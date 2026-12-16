@@ -44,6 +44,9 @@
 
   const dataNode = document.getElementById("story-data");
   const story = dataNode ? JSON.parse(dataNode.textContent) : null;
+  // Readings by the local model, keyed by row id: { vi, sum, pts, why, imp, kind, ent, full, ti, u, s, at }.
+  const aiNode = document.getElementById("ai-data");
+  const AI = aiNode ? JSON.parse(aiNode.textContent) : {};
   const today = dayOf(now);
 
   const savedRange = Number(store.get(KEYS.range));
@@ -164,7 +167,16 @@
       const meta = el("p", "drawer-meta");
       if (e.m) meta.textContent = e.m;
       else meta.append(el("span", "src", e.s), document.createTextNode(` · ${relative(e.t)} trước · ${dayLabel(dayOf(e.t))}`));
-      li.append(head, meta);
+      const ai = e.id && AI[e.id];
+      if (ai) {
+        const open = el("button", "ai-open", "tóm tắt");
+        open.type = "button";
+        open.dataset.ai = e.id;
+        meta.append(document.createTextNode(" · "), open);
+      }
+      li.append(head);
+      if (ai && options.withSummary) li.append(el("p", "drawer-sum", ai.sum));
+      li.append(meta);
       list.append(li);
     }
     if (!entries.length) list.append(el("li", "empty", "Không có kết quả nào."));
@@ -172,6 +184,41 @@
     document.documentElement.classList.add("drawer-open");
     drawer.scrollTop = 0;
     $("#drawer-title").focus();
+  }
+
+  // ── The local model's reading of one story ───────────────────────────────
+  const IMPACT = { 1: "Tham khảo", 2: "Đáng biết", 3: "Nên đọc", 4: "Quan trọng", 5: "Cần hành động" };
+  const KIND = { launch: "Ra mắt", research: "Nghiên cứu", funding: "Gọi vốn, thương vụ", policy: "Chính sách, quy định", security: "Bảo mật", adoption: "Triển khai thực tế", opinion: "Bình luận", other: "" };
+  function openAnalysis(id) {
+    const a = AI[id];
+    if (!a) return false;
+    $("#drawer-mark-read").hidden = true;
+    if (drawer.hidden) { drawerReturn = document.activeElement; drawerReturnKey = null; }
+    $("#drawer-title").textContent = a.vi || a.ti;
+    $("#drawer-sub").textContent = [a.s, KIND[a.kind], a.imp ? `Tác động: ${IMPACT[a.imp]} (${a.imp}/5)` : ""].filter(Boolean).join(" · ");
+    const box = el("li", "ai-detail");
+    if (a.vi && a.vi !== a.ti) box.append(el("p", "ai-orig", a.ti));
+    box.append(el("p", "ai-detail-sum", a.sum));
+    if (a.pts && a.pts.length) {
+      const ul = el("ul", "ai-points");
+      for (const p of a.pts) ul.append(el("li", "", p));
+      box.append(el("h4", "", "Ý chính"), ul);
+    }
+    if (a.why) box.append(el("h4", "", "Vì sao quan trọng với ngân hàng"), el("p", "", a.why));
+    if (a.ent && a.ent.length) box.append(el("h4", "", "Nhắc đến"), el("p", "ai-ent", a.ent.join(" · ")));
+    const link = el("a", "ai-source", "Đọc bài gốc ↗");
+    link.href = /^https?:\/\//i.test(a.u) ? a.u : "#";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    box.append(link, el("p", "ai-note", a.full
+      ? "Do AI viết sau khi đọc bài gốc, có thể sai sót. Kiểm tra bài gốc trước khi dùng cho quyết định."
+      : "Do AI viết từ đoạn giới thiệu của nguồn tin vì không mở được bài gốc, có thể thiếu hoặc sai."));
+    $("#drawer-list").replaceChildren(box);
+    drawer.hidden = false;
+    document.documentElement.classList.add("drawer-open");
+    drawer.scrollTop = 0;
+    $("#drawer-title").focus();
+    return true;
   }
 
   const fromPulse = (p) => ({ t: p[0] * 1000, n: p[5], u: p[6], s: story.sources[p[7]] || "" });
@@ -891,6 +938,7 @@
     const { range, topic, org, sector, day, tab, laneIndex, tlView, tlZoom, bankTheme, bank } = target.dataset;
     if (target.classList.contains("chip")) return; // Chips handle themselves.
     if (target.id === "drawer-close") { closeDrawer(); return; }
+    if (target.dataset.ai) { openAnalysis(target.dataset.ai); return; }
     if (target.id === "skin-toggle") { setSkin(skin() === "terminal" ? "pro" : "terminal"); return; }
     if (target.dataset.centerTab) { showCenter(target.dataset.centerTab); return; }
     if (target.id === "kpi-items-button") { openSelection(); return; }
@@ -1014,6 +1062,9 @@
     ["threat [ai | từ khóa]", "Tin bảo mật 14 ngày qua. threat ai: chỉ tin liên quan AI. Ví dụ threat ransomware, threat chuỗi cung ứng."],
     ["kev [ai | hãng | sản phẩm]", "Lỗ hổng CISA xác nhận đang bị khai thác, ví dụ kev microsoft, kev ai."],
     ["must", "Danh sách không nên bỏ lỡ."],
+    ["brief", "Bản tin của phiên gần nhất do AI viết."],
+    ["impact [1-5]", "Tin AI đánh giá có tác động từ mức N trở lên với kiến trúc doanh nghiệp ngân hàng, mặc định 4. Ví dụ impact 5."],
+    ["read <từ khóa>", "Mở bản tóm tắt của tin đầu tiên khớp từ khóa, ví dụ read gemini."],
     ["new", "Các mục mới từ lần ghé trước."],
     ["lane <tên>", "Một nhóm tin: labs, github, models, papers, community, news, tools, banking, industry, security, threats, threats-ai, kev."],
     ["day <dd/mm | today | yesterday>", "Tin trong một ngày, ví dụ day 05/11."],
@@ -1038,6 +1089,9 @@
     const source = $(".src", node)?.textContent.trim() || fallbackSource;
     const t = Number(node.dataset.t || $("time[data-t]", node)?.dataset.t) || 0;
     const entry = { t, n: link.textContent.trim(), u: link.href, s: sev ? `${sev} · ${source}` : source };
+    // The model's Vietnamese reading makes stories findable by Vietnamese words too.
+    const ai = node.dataset.id && AI[node.dataset.id];
+    if (ai) { entry.id = node.dataset.id; entry.x = [ai.vi, ai.sum, ...(ai.ent || [])].filter(Boolean).join(" "); }
     // Security rows carry their tags, CVE ids and deadlines in the metric line: keep them searchable.
     if (node.classList.contains("sec-row")) { const m = $(".metric", node)?.textContent.trim(); if (m) entry.m = m; }
     return entry;
@@ -1078,11 +1132,17 @@
   function everything() {
     const all = new Map();
     if (story) for (const p of story.pulse) { const e = fromPulse(p); all.set(e.u, e); }
-    for (const key of LANE_KEYS) for (const e of laneEntries(key)) if (!all.has(e.u)) all.set(e.u, e);
+    for (const key of LANE_KEYS) {
+      for (const e of laneEntries(key)) {
+        const known = all.get(e.u);
+        if (!known) all.set(e.u, e);
+        else if (e.id && !known.id) Object.assign(known, { id: e.id, x: e.x });
+      }
+    }
     for (const e of lifecycleEntries()) all.set(`life:${e.n}`, e);
     return [...all.values()];
   }
-  const textOf = (e) => fold(`${e.n} ${e.s || ""} ${e.m || ""}`);
+  const textOf = (e) => fold(`${e.n} ${e.s || ""} ${e.m || ""} ${e.x || ""}`);
   const matchAll = (entries, query) => {
     const words = fold(query).split(/\s+/).filter(Boolean);
     return entries.filter((e) => { const text = textOf(e); return words.every((w) => text.includes(w)); });
@@ -1131,7 +1191,7 @@
       case "find": case "search": case "grep": {
         if (!has) return say("Cần từ khóa, ví dụ: find langchain");
         const hits = matchAll(everything(), value);
-        openDrawer(`find ${value}`, "Toàn bộ trang", hits);
+        openDrawer(`find ${value}`, "Toàn bộ trang", hits, "", { withSummary: true });
         return say(`${fmt(hits.length)} kết quả cho “${value}”`);
       }
       case "industry": case "sector": case "topic": case "company": case "org": {
@@ -1222,6 +1282,30 @@
         return say(`${fmt(hits.length)} mục không nên bỏ lỡ`);
       }
       case "new": case "unread": openUnread(); return say("Các mục mới từ lần ghé trước");
+      case "brief": {
+        const node = $(".brief");
+        if (!node) return say("Chưa có bản tin cho phiên này.");
+        closeDrawer();
+        focusPane("1");
+        node.scrollIntoView({ block: "start", behavior: skin() === "terminal" ? "auto" : "smooth" });
+        return say(`Bản tin: ${$(".hero h1")?.textContent || ""}`);
+      }
+      case "impact": {
+        const level = has ? Number.parseInt(value, 10) : 4;
+        if (!(level >= 1 && level <= 5)) return say("Ví dụ: impact 4 (từ 1 đến 5)");
+        const hits = Object.entries(AI).filter(([, a]) => (a.imp || 0) >= level)
+          .sort(([, a], [, b]) => b.imp - a.imp || b.at - a.at)
+          .map(([id, a]) => ({ id, t: a.at, n: a.vi || a.ti, u: a.u, s: `${IMPACT[a.imp]} · ${a.s}` }));
+        openDrawer(`impact ${level}`, `Tác động từ mức ${level}/5 trở lên · AI đánh giá`, hits, "", { keepOrder: true, withSummary: true });
+        return say(`${fmt(hits.length)} tin có tác động từ mức ${level}`);
+      }
+      case "read": case "summary": case "tldr": {
+        if (!has) return say("Cần từ khóa, ví dụ: read gemini");
+        const hit = matchAll(everything().filter((e) => e.id), value).sort((a, b) => b.t - a.t)[0];
+        if (!hit) return say(`Chưa có bản tóm tắt nào khớp “${value}”.`);
+        openAnalysis(hit.id);
+        return say(`Tóm tắt: ${hit.n}`);
+      }
       case "lane": {
         const key = LANE_KEYS.find((k) => k === fold(value)) || LANE_KEYS.find((k) => k.startsWith(fold(value)));
         if (!has || !key) return say(`lane: ${LANE_KEYS.join(", ")}`);

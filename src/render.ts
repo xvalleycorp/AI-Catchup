@@ -1,6 +1,6 @@
-import type { Row, Snapshot } from "./types";
+import type { AiBrief, Row, RowAi, Snapshot } from "./types";
 
-const ASSET_VERSION = "13";
+const ASSET_VERSION = "14";
 
 /** Next run of the 08:00 / 16:00 Vietnam schedule in wrangler.jsonc. */
 const SCAN_HOURS_VN = [8, 16];
@@ -45,18 +45,73 @@ function rowMeta(r: Row, now: number): string {
 }
 
 function rowAttrs(r: Row): string {
-  return `data-t="${r.t}" data-seen="${r.firstSeen}" data-topics="${esc(r.topics.join(" "))}" data-orgs="${esc((r.orgs ?? []).join(" "))}" data-sectors="${esc((r.sectors ?? []).join(" "))}"`;
+  const ai = r.ai ? ` data-id="${esc(r.id)}"${r.ai.imp ? ` data-imp="${r.ai.imp}"` : ""}` : "";
+  return `data-t="${r.t}" data-seen="${r.firstSeen}" data-topics="${esc(r.topics.join(" "))}" data-orgs="${esc((r.orgs ?? []).join(" "))}" data-sectors="${esc((r.sectors ?? []).join(" "))}"${ai}`;
+}
+
+/** Impact as words, so it never depends on colour alone. */
+export const IMPACT_LABEL: Record<number, string> = { 1: "Tham khảo", 2: "Đáng biết", 3: "Nên đọc", 4: "Quan trọng", 5: "Cần hành động" };
+
+function impactBadge(ai: RowAi | undefined): string {
+  if (!ai?.imp) return "";
+  return `<span class="imp imp-${ai.imp}" title="Mức tác động với kiến trúc doanh nghiệp ngân hàng: ${ai.imp}/5">${esc(IMPACT_LABEL[ai.imp] ?? "")}</span>`;
+}
+
+/** Opens the reading of one story in the side panel. */
+function aiButton(r: Row): string {
+  return r.ai ? `<i aria-hidden="true">·</i><button type="button" class="ai-open" data-ai="${esc(r.id)}">tóm tắt</button>` : "";
 }
 
 function laneRow(r: Row, now: number): string {
-  const tip = r.summary ? ` title="${esc(r.summary)}"` : "";
-  return `<li class="row" ${rowAttrs(r)}><div class="row-title"><span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div><div class="row-meta"${tip}>${rowMeta(r, now)}</div></li>`;
+  const text = r.ai?.sum ?? r.summary;
+  const tip = text ? ` title="${esc(text)}"` : "";
+  return `<li class="row" ${rowAttrs(r)}><div class="row-title">${impactBadge(r.ai)}<span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div><div class="row-meta"${tip}>${rowMeta(r, now)}${aiButton(r)}</div></li>`;
 }
 
 function mustRow(r: Row, now: number): string {
-  const summary = r.summary ? `<p class="must-summary">${esc(r.summary)}</p>` : "";
+  const summary = r.ai
+    ? `<p class="ai-sum">${esc(r.ai.sum)}</p>${r.ai.why ? `<p class="ai-why"><b>Vì sao quan trọng:</b> ${esc(r.ai.why)}</p>` : ""}`
+    : r.summary ? `<p class="must-summary">${esc(r.summary)}</p>` : "";
   const reasons = r.reasons.slice(0, 3).map((x) => `<span class="reason">${esc(x)}</span>`).join("");
-  return `<li class="row must-row" ${rowAttrs(r)}><span class="rank" aria-hidden="true"></span><div class="must-body"><div class="reasons">${reasons}</div><div class="row-title"><span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div>${summary}<div class="row-meta">${rowMeta(r, now)}</div></div></li>`;
+  return `<li class="row must-row" ${rowAttrs(r)}><span class="rank" aria-hidden="true"></span><div class="must-body"><div class="reasons">${impactBadge(r.ai)}${reasons}</div><div class="row-title"><span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div>${summary}<div class="row-meta">${rowMeta(r, now)}${aiButton(r)}</div></div></li>`;
+}
+
+/** Short model name for the byline: "qwen3.8-27b" → "Qwen 3.8 27B". */
+export function modelLabel(model: string): string {
+  const m = /^qwen\s*([\d.]+)[-\s]*(\d+b)/i.exec(model);
+  return m ? `Qwen ${m[1]} ${m[2]!.toUpperCase()}` : model;
+}
+
+function briefTime(b: AiBrief): string {
+  return new Date(b.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+}
+
+/** The session brief the local model wrote from the stories on this page. Its title and lede lead the page (hero). */
+function briefBlock(b: AiBrief | undefined): string {
+  if (!b) return "";
+  const items = b.items.map((it) => {
+    const links = it.links.map((l) => externalLink(l.u, esc(l.n), "brief-ref")).join("");
+    return `<li><p>${esc(it.text)}</p>${links ? `<div class="brief-refs">${links}</div>` : ""}</li>`;
+  }).join("");
+  const list = (title: string, xs: string[], cls: string) => xs.length ? `<div class="${cls}"><h4>${esc(title)}</h4><ul>${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+  return `<section class="brief" data-lane-key="brief" aria-label="Bản tin">
+    <p class="eyebrow">Bản tin · ${esc(briefTime(b))}</p>
+    <ol class="brief-items">${items}</ol>
+    ${list("Gợi ý cho kiến trúc sư doanh nghiệp", b.actions, "brief-actions")}
+    ${list("Cần theo dõi tiếp", b.watch, "brief-watch")}
+    <p class="ai-note">Bản tin và các tóm tắt do AI (${esc(modelLabel(b.model))}, chạy trên máy chủ nội bộ) viết từ bài gốc, có thể sai sót. Mở bài gốc trước khi dùng cho quyết định.</p>
+  </section>`;
+}
+
+/** One reading per story, embedded once and opened from any list that shows the story. */
+function aiData(s: Snapshot): string {
+  const map: Record<string, RowAi & { ti: string; u: string; s: string; at: number }> = {};
+  const add = (r: Row) => { if (r.ai && !map[r.id]) map[r.id] = { ...r.ai, ti: r.title, u: r.url, s: r.sourceName, at: r.t }; };
+  s.must.forEach(add);
+  (s.banking ?? []).forEach(add);
+  for (const rows of Object.values(s.lanes)) rows.forEach(add);
+  if (!Object.keys(map).length) return "";
+  return `<script type="application/json" id="ai-data">${JSON.stringify(map).replace(/</g, "\\u003c")}</script>`;
 }
 
 function lane(title: string, rows: Row[], now: number, cls = "", key = ""): string {
@@ -128,9 +183,10 @@ function secRow(r: Row, now: number, src: string, badgeOf: (first: string) => st
   const cls = badgeOf(first);
   const badge = cls ? `<span class="sev ${cls}">${esc(first.toUpperCase())}</span>` : "";
   const more = (cls ? rest : [first, ...rest]).filter(Boolean).join(" · ");
-  const tip = r.summary ? ` title="${esc(r.summary)}"` : "";
+  const tipText = r.ai?.sum ?? r.summary;
+  const tip = tipText ? ` title="${esc(tipText)}"` : "";
   const also = r.also.length ? `<i aria-hidden="true">·</i><span class="also">+ ${esc(r.also.slice(0, 3).join(", "))}</span>` : "";
-  return `<li class="row sec-row" ${rowAttrs(r)}><div class="row-title">${badge}<span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div><div class="row-meta"${tip}><span class="src">${esc(src)}</span>${also}<i aria-hidden="true">·</i><time data-t="${r.t}">${timeAgo(r.t, now)}</time>${more ? `<i aria-hidden="true">·</i><span class="metric">${esc(more)}</span>` : ""}</div></li>`;
+  return `<li class="row sec-row" ${rowAttrs(r)}><div class="row-title">${badge}<span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div><div class="row-meta"${tip}><span class="src">${esc(src)}</span>${also}<i aria-hidden="true">·</i><time data-t="${r.t}">${timeAgo(r.t, now)}</time>${more ? `<i aria-hidden="true">·</i><span class="metric">${esc(more)}</span>` : ""}${aiButton(r)}</div></li>`;
 }
 
 const advisoryRow = (r: Row, now: number) => secRow(r, now, r.summary ?? "", (first) => SEVERITY_CLASS[first]);
@@ -284,9 +340,12 @@ function shell(body: string): string {
 export function renderPage(s: Snapshot, now: number): string {
   const lanes = LANE_TITLES.map((l) => lane(l.title, s.lanes[l.key], now, "", l.key)).join("");
   const updated = new Date(s.generatedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
-  const headline = s.story
-    ? s.story.headline.map((h) => (h.em ? `<em>${esc(h.text)}</em>` : esc(h.text))).join("")
-    : "Toàn cảnh AI, cập nhật hai lần mỗi ngày.";
+  const headline = s.brief
+    ? esc(s.brief.title)
+    : s.story
+      ? s.story.headline.map((h) => (h.em ? `<em>${esc(h.text)}</em>` : esc(h.text))).join("")
+      : "Toàn cảnh AI, cập nhật hai lần mỗi ngày.";
+  const deck = s.brief?.lede ?? s.story?.deck;
   return shell(`
 <div class="masthead">
   <header class="bar"><div class="bar-inner">
@@ -312,7 +371,7 @@ export function renderPage(s: Snapshot, now: number): string {
     <div class="hero-copy">
       <p class="eyebrow">Điểm chính hôm nay</p>
       <h1>${headline}</h1>
-      ${s.story?.deck ? `<p class="deck">${esc(s.story.deck)}</p>` : ""}
+      ${deck ? `<p class="deck">${esc(deck)}</p>` : ""}
     </div>
     <div class="kpis">
       <button type="button" class="kpi kpi-button" id="kpi-items-button"><span class="kpi-label">Tin mới trong <span data-kpi-range></span></span><span class="kpi-value" id="kpi-items">–</span><span class="kpi-note">Xem danh sách</span></button>
@@ -325,6 +384,7 @@ export function renderPage(s: Snapshot, now: number): string {
 <main class="panes" id="panes" data-center="overview">
   <section class="pane pane-must must" id="pane-1" tabindex="-1" aria-label="Không nên bỏ lỡ" data-lane data-all data-lane-key="must">
     <header class="pane-head"><span>[1] KHÔNG NÊN BỎ LỠ</span></header>
+    ${briefBlock(s.brief)}
     <div class="section-head"><h2>Không nên bỏ lỡ</h2></div>
     <ol class="rows">${s.must.map((r) => mustRow(r, now)).join("")}</ol>
     <p class="empty"${s.must.length ? " hidden" : ""}>Không có mục quan trọng nào khớp bộ lọc.</p>
@@ -366,6 +426,7 @@ export function renderPage(s: Snapshot, now: number): string {
   </header>
   <ol class="drawer-list" id="drawer-list"></ol>
 </aside>
+${aiData(s)}
 <div class="tooltip" id="tooltip" role="status" hidden><strong></strong><span></span><small></small></div>
 <footer class="foot"><p>AI Catchup · Cập nhật mỗi ngày lúc 8:00 và 16:00</p></footer>`);
 }

@@ -10,10 +10,16 @@ const SOURCE_STEP = { retries: { limit: 2, delay: "1 minute", backoff: "exponent
  * One full scan. Every source is its own step, so each gets its own CPU budget
  * (10 ms on Workers Free) and retries, and one bad source cannot stop the others.
  */
-export class CatchupRun extends WorkflowEntrypoint<Env> {
-  override async run(event: WorkflowEvent<unknown>, step: WorkflowStep): Promise<{ ok: number; failed: string[] }> {
+export class CatchupRun extends WorkflowEntrypoint<Env, { mode?: "snapshot" } | undefined> {
+  override async run(event: WorkflowEvent<{ mode?: "snapshot" } | undefined>, step: WorkflowStep): Promise<{ ok: number; failed: string[] }> {
     const now = event.timestamp.getTime();
     const failed: string[] = [];
+
+    // The local agent posted new analyses: rebuild the page only, without fetching any source.
+    if (event.payload?.mode === "snapshot") {
+      await step.do("snapshot", () => rebuildSnapshot(this.env, now));
+      return { ok: 0, failed };
+    }
 
     for (const source of SOURCES) {
       try {
