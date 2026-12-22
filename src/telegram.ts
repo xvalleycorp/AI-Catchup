@@ -36,15 +36,24 @@ function vnTime(ms: number): string {
   return new Date(ms).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 }
 
-/** Keeps whole lines: Telegram rejects a message over 4096 characters, and a cut tag breaks the HTML. */
-function fit(lines: string[], tail: string[]): string {
+/** Length as Telegram counts it: the 4096 limit applies to the text after the HTML tags and entities are parsed. */
+export const visibleLength = (html: string) =>
+  html.replace(/<[^>]+>/g, "").replace(/&(?:amp|lt|gt|quot);/g, "_").length;
+
+/**
+ * Keeps whole lines: Telegram rejects a message over 4096 characters, and a cut tag breaks the HTML.
+ * A section heading or blank line left at the end by the cut is dropped with it.
+ */
+export function fit(lines: string[], tail: string[]): string {
   const out: string[] = [];
-  let size = tail.join("\n").length + 2;
+  let size = visibleLength(tail.join("\n")) + 2;
   for (const line of lines) {
-    if (size + line.length + 1 > MAX_TEXT) break;
+    const n = visibleLength(line) + 1;
+    if (size + n > MAX_TEXT) break;
     out.push(line);
-    size += line.length + 1;
+    size += n;
   }
+  if (out.length < lines.length) while (out.length && (out.at(-1) === "" || /^<b>[^<]*<\/b>$/.test(out.at(-1)!))) out.pop();
   return [...out, "", ...tail].join("\n");
 }
 

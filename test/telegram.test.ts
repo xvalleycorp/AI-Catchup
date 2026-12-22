@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAlert, formatBrief, tgEsc } from "../src/telegram";
+import { fit, formatAlert, formatBrief, tgEsc, visibleLength } from "../src/telegram";
 import type { AiBrief } from "../src/types";
 
 const brief = (over: Partial<AiBrief> = {}): AiBrief => ({
@@ -23,9 +23,24 @@ describe("Telegram messages", () => {
   it("stays under Telegram's 4096-character limit without cutting a tag", () => {
     const items = Array.from({ length: 8 }, (_, i) => ({ text: `${i} ${"chữ ".repeat(250)}`, links: [{ n: "A", u: "https://a.example.com", k: "k" }] }));
     const text = formatBrief(brief({ items }));
-    expect(text.length).toBeLessThanOrEqual(4096);
+    expect(visibleLength(text)).toBeLessThanOrEqual(4096);
     expect(text.trimEnd().endsWith("</a>")).toBe(true);
     expect((text.match(/<a /g) ?? []).length).toBe((text.match(/<\/a>/g) ?? []).length);
+  });
+
+  it("counts only visible text, so long link URLs do not crowd out the content", () => {
+    expect(visibleLength('<b>a&amp;b</b> <a href="https://example.com/very/long">x</a>')).toBe(5);
+    const url = `https://example.com/${"p".repeat(300)}`;
+    const items = Array.from({ length: 6 }, (_, i) => ({ text: `${i} ${"chữ ".repeat(80)}`, links: [{ n: "A", u: url, k: "k" }, { n: "B", u: url, k: "k" }] }));
+    const text = formatBrief(brief({ items }));
+    expect(text).toContain("• Rà soát Y");
+    expect(text).toContain("• Theo dõi X");
+  });
+
+  it("drops a section heading left without its lines by the cut", () => {
+    const text = fit(["x".repeat(4000), "", "<b>Gợi ý</b>", "• " + "y".repeat(200)], ["<a href=\"https://e.com\">Xem</a>"]);
+    expect(text).not.toContain("Gợi ý");
+    expect(text.endsWith("x\n\n<a href=\"https://e.com\">Xem</a>")).toBe(true);
   });
 
   it("formats an urgent story with its source and why it matters", () => {
