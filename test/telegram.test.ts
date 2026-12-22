@@ -16,7 +16,7 @@ describe("Telegram messages", () => {
     expect(text).toContain('1. Điểm một. (<a href="https://a.example.com/x?y=1&amp;z=2">nguồn 1</a> · nguồn 2)');
     expect(text).not.toContain("javascript:");
     expect(text).toContain("08:30");
-    expect(text).toContain("Qwen 4 35B");
+    expect(text).not.toContain("Qwen");
     expect(text).toContain("• Rà soát Y");
   });
 

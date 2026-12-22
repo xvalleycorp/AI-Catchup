@@ -1,6 +1,6 @@
 import type { AiBrief, Row, RowAi, Snapshot } from "./types";
 
-const ASSET_VERSION = "14";
+const ASSET_VERSION = "15";
 
 /** Next run of the 08:00 / 16:00 Vietnam schedule in wrangler.jsonc. */
 const SCAN_HOURS_VN = [8, 16];
@@ -76,12 +76,6 @@ function mustRow(r: Row, now: number): string {
   return `<li class="row must-row" ${rowAttrs(r)}><span class="rank" aria-hidden="true"></span><div class="must-body"><div class="reasons">${impactBadge(r.ai)}${reasons}</div><div class="row-title"><span class="dot" aria-hidden="true"></span>${externalLink(r.url, esc(r.title))}</div>${summary}<div class="row-meta">${rowMeta(r, now)}${aiButton(r)}</div></div></li>`;
 }
 
-/** Short model name for the byline: "qwen/qwen4-35b-a3b@8bit" → "Qwen 4 35B". */
-export function modelLabel(model: string): string {
-  const m = /(?:^|\/)qwen[-\s]*([\d.]+)[-\s]*(\d+b)\b/i.exec(model);
-  return m ? `Qwen ${m[1]} ${m[2]!.toUpperCase()}` : model;
-}
-
 function briefTime(b: AiBrief): string {
   return new Date(b.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 }
@@ -99,7 +93,6 @@ function briefBlock(b: AiBrief | undefined): string {
     <ol class="brief-items">${items}</ol>
     ${list("Gợi ý cho kiến trúc sư doanh nghiệp", b.actions, "brief-actions")}
     ${list("Cần theo dõi tiếp", b.watch, "brief-watch")}
-    <p class="ai-note">Bản tin và các tóm tắt do AI (${esc(modelLabel(b.model))}, chạy trên máy chủ nội bộ) viết từ bài gốc, có thể sai sót. Mở bài gốc trước khi dùng cho quyết định.</p>
   </section>`;
 }
 

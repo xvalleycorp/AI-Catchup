@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clean, cleanBrief, cleanResult, sessionId } from "../src/agent-api";
-import { renderPage, modelLabel } from "../src/render";
+import { renderPage } from "../src/render";
 import { buildSnapshot, IMPACT_REASON, resolveBrief } from "../src/snapshot";
 
 const NOW = Date.UTC(2026, 11, 16, 3);
@@ -89,8 +89,8 @@ describe("readings on the page", () => {
     expect(html).toContain('class="ai-sum">Tóm tắt tiếng Việt.');
     expect(html).toContain('class="imp imp-4"');
     expect(html).toContain(">Quan trọng<");
-    expect(html).toContain("Qwen 4 35B");
-    expect(html).toContain("có thể sai sót");
+    expect(html).not.toContain("Qwen 4 35B");
+    expect(html).not.toContain("có thể sai sót");
     expect(html).toContain('data-ai="a"');
     const data = JSON.parse(html.split('<script type="application/json" id="ai-data">')[1]!.split("</script>")[0]!);
     expect(data.a).toMatchObject({ ti: "T", u: "https://a.com", s: "OpenAI", imp: 4 });
@@ -109,11 +109,4 @@ describe("readings on the page", () => {
     expect(html).not.toContain('class="brief"');
   });
 
-  it("shortens model names for the byline", () => {
-    expect(modelLabel("qwen3.8-27b")).toBe("Qwen 3.8 27B");
-    expect(modelLabel("qwen4-35b")).toBe("Qwen 4 35B");
-    expect(modelLabel("qwen/qwen4-35b-a3b@8bit")).toBe("Qwen 4 35B");
-    expect(modelLabel("Qwen4-35B-Instruct-MLX-8bit")).toBe("Qwen 4 35B");
-    expect(modelLabel("gemma-4")).toBe("gemma-4");
-  });
 });

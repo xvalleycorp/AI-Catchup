@@ -210,9 +210,8 @@
     link.href = /^https?:\/\//i.test(a.u) ? a.u : "#";
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    box.append(link, el("p", "ai-note", a.full
-      ? "Do AI viết sau khi đọc bài gốc, có thể sai sót. Kiểm tra bài gốc trước khi dùng cho quyết định."
-      : "Do AI viết từ đoạn giới thiệu của nguồn tin vì không mở được bài gốc, có thể thiếu hoặc sai."));
+    box.append(link);
+    if (!a.full) box.append(el("p", "ai-note", "Tóm tắt từ đoạn giới thiệu của nguồn tin vì không mở được bài gốc, có thể thiếu."));
     $("#drawer-list").replaceChildren(box);
     drawer.hidden = false;
     document.documentElement.classList.add("drawer-open");
