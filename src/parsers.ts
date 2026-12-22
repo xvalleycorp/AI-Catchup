@@ -352,7 +352,7 @@ export interface LifecycleRow {
   replacement: string;
 }
 
-/** Tables in a page, from Markdown pipes or Markdoc {% table %} blocks: [header, ...rows]. */
+/** Tables in a page, from Markdown pipes, Markdoc {% table %} blocks or HTML <table>: [header, ...rows]. */
 function markdownTables(md: string): string[][][] {
   const tables: string[][][] = [];
   const lines = md.split("\n");
@@ -373,6 +373,13 @@ function markdownTables(md: string): string[][][] {
   for (const block of md.matchAll(/\{%\s*table\s*%\}([\s\S]*?)\{%\s*\/table\s*%\}/g)) {
     const rows = block[1]!.split(/^\s*---\s*$/m).map((chunk) =>
       chunk.split("\n").filter((l) => /^\s*\*/.test(l)).map((l) => l.replace(/^\s*\*\s?/, "").trim()),
+    ).filter((r) => r.length > 0);
+    if (rows.length >= 2) tables.push(rows);
+  }
+  // Gemini's deprecations page moved to raw HTML tables inside the Markdown (December 2026).
+  for (const block of md.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)) {
+    const rows = [...block[1]!.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((tr) =>
+      [...tr[1]!.matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((c) => c[1]!.replace(/\s+/g, " ").trim()),
     ).filter((r) => r.length > 0);
     if (rows.length >= 2) tables.push(rows);
   }
@@ -401,7 +408,9 @@ export function parseLifecycle(md: string): LifecycleRow[] {
       const retiresAt = Date.parse(when);
       if (Number.isNaN(retiresAt)) continue;
       const replacement = replaceCol >= 0 ? cleanCell(row[replaceCol] ?? "").slice(0, 100) : "";
-      found.set(model, { model, retiresAt, replacement: TENTATIVE.test(replacement) ? "" : replacement });
+      // Keep the model name, not the notes Google appends in parentheses ("… (… no longer available in AI Studio …)").
+      const short = replacement.replace(/\s*\(.*$/, "");
+      found.set(model, { model, retiresAt, replacement: TENTATIVE.test(short) ? "" : short });
     }
   }
   return [...found.values()];
