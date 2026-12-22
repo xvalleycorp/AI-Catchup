@@ -44,14 +44,22 @@ function requestUrl(source: Source, now: number): string {
   return source.url;
 }
 
-async function fetchSource(source: Source, env: Env, now: number): Promise<RawItem[]> {
+export async function fetchSource(source: Source, env: Env, now: number): Promise<RawItem[]> {
   const headers: Record<string, string> = { "User-Agent": USER_AGENT };
   if (source.kind === "gh-search" || source.kind === "gh-advisory") {
     headers.Accept = "application/vnd.github+json";
     const token = (env as { GITHUB_TOKEN?: string }).GITHUB_TOKEN;
     if (token) headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(requestUrl(source, now), { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  let res = await fetch(requestUrl(source, now), { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (res.status === 401 && headers.Authorization) {
+    // An expired or revoked GITHUB_TOKEN must not take the source down: these endpoints also answer without one,
+    // at a lower rate limit. The token only buys headroom.
+    console.warn(JSON.stringify({ event: "github_token_rejected", source: source.id }));
+    await res.body?.cancel();
+    delete headers.Authorization;
+    res = await fetch(requestUrl(source, now), { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  }
   if (!res.ok) {
     await res.body?.cancel();
     throw new Error(`HTTP ${res.status}`);
