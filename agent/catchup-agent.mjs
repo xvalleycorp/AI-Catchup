@@ -168,7 +168,7 @@ async function analyse(model, job) {
 async function writeBrief(model) {
   const { stories = [] } = await site("GET", "/api/agent/brief-input");
   if (stories.length < 3) return log("brief_skipped", { reason: "too_few_stories", n: stories.length });
-  const { value } = await complete(model, briefMessages(stories), BRIEF_SCHEMA, "session_brief", 2000);
+  const { value } = await complete(model, briefMessages(stories), BRIEF_SCHEMA, "session_brief", 3000);
   const known = new Set(stories.map((s) => s.key));
   value.items = (value.items ?? []).map((it) => ({ ...it, refs: (it.refs ?? []).filter((k) => known.has(k)) }));
   if (cfg.dryRun) return log("brief_dry_run", { brief: value });
@@ -204,6 +204,7 @@ async function run() {
   let failed = 0;
   let published = 0;
   let briefed = false;
+  let briefError = null;
   let stop = false;
   const flush = async () => {
     if (!pending.length) return;
@@ -227,7 +228,7 @@ async function run() {
       log("run_started", { model, jobs: queue.jobs.length, days, backfill: cfg.backfill, briefDue: queue.briefDue, session: queue.scan?.session, dryRun: cfg.dryRun });
       await heartbeat(`${cfg.backfill ? "backfill" : "run"}: ${queue.jobs.length} tin chờ`, model);
     }
-    if (!queue.jobs.length) break;
+    // Nothing new to read is exactly when the brief should be written: no early exit before it.
 
     let handled = 0;
     for (const job of queue.jobs) {
@@ -257,9 +258,11 @@ async function run() {
         await writeBrief(model);
         briefed = true;
       } catch (e) {
+        briefError = e.message;
         log("brief_failed", { error: e.message });
       }
     }
+    if (!queue.jobs.length) break;
     if (cfg.dryRun) break; // nothing was posted, so the next batch would be the same stories
     if (cfg.backfill && (done > published || briefed)) {
       log("backfill_progress", { done, failed });
@@ -269,7 +272,8 @@ async function run() {
   }
 
   if (!cfg.dryRun && (done > published || (briefed && !cfg.backfill))) await publish();
-  await heartbeat(`ok: ${done} tin, ${failed} lỗi${briefed ? ", đã viết bản tin" : ""}`, model);
+  // The heartbeat is what the site sees of this machine: a failed brief must show there, not only in the local log.
+  await heartbeat(`ok: ${done} tin, ${failed} lỗi${briefed ? ", đã viết bản tin" : ""}${briefError ? `; bản tin lỗi: ${briefError}` : ""}`, model);
   log("run_finished", { done, failed, briefed });
 }
 
