@@ -122,6 +122,39 @@ describe("parseLifecycle", () => {
     ]);
   });
 
+  it("reads HTML tables inside Markdown and keeps only the replacement's name", () => {
+    const md = `<table>
+<thead><tr><th>
+Model
+</th><th>
+Release date
+</th><th>
+Shutdown date
+</th><th>
+Recommended replacement
+</th></tr></thead>
+<tbody>
+<tr><th>
+\`gemini-helium\`
+</th><th>
+December 18, 2026
+</th><th>
+No shutdown date announced
+</th><th></th></tr>
+<tr><td>
+\`gemini-4-argon\`
+</td><td>
+June 2, 2026
+</td><td>
+December 15, 2026
+</td><td>
+\`gemini-4-carbon\` (gemini-4-argon is deprecated and is no longer available in Google AI Studio.)
+</td></tr>
+</tbody>
+</table>`;
+    expect(parseLifecycle(md)).toEqual([{ model: "gemini-4-argon", retiresAt: Date.parse("December 15, 2026"), replacement: "gemini-4-carbon" }]);
+  });
+
   it("reads Markdoc tables", () => {
     const md = `{% table %}
   * Model

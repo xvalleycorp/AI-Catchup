@@ -66,9 +66,11 @@ export async function fetchSource(source: Source, env: Env, now: number): Promis
   }
   // JSON cannot be truncated; these endpoints are bounded in size by their own limits.
   const isJson = ["gh-search", "gh-advisory", "hn", "hf-models", "hf-papers", "lobsters"].includes(source.kind);
-  const raw = parseSource(source, isJson ? await res.text() : await readBounded(res, source.maxBytes ?? MAX_BODY_BYTES));
+  const body = isJson ? await res.text() : await readBounded(res, source.maxBytes ?? MAX_BODY_BYTES);
+  const raw = parseSource(source, body);
   // An empty parse from a page that has items means the upstream markup changed.
-  if (raw.length === 0) throw new Error("Không đọc được mục nào (định dạng nguồn có thể đã đổi)");
+  // A release feed whose recent entries are all pre-releases (Codex ships many alphas a day) is quiet, not broken.
+  if (raw.length === 0 && !(source.kind === "gh-release" && /<entry[\s>]/.test(body))) throw new Error("Không đọc được mục nào (định dạng nguồn có thể đã đổi)");
   return raw;
 }
 

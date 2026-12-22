@@ -60,8 +60,8 @@ export const SOURCES: Source[] = [
 
   // Community
   { id: "hn", name: "Hacker News", lane: "community", tier: 2, kind: "hn", aiFilter: true, url: "https://hn.algolia.com/api/v1/search_by_date" },
-  rss("r-localllama", "r/LocalLLaMA", "community", 3, "https://www.reddit.com/r/LocalLLaMA/top/.rss?t=day"),
-  rss("r-ml", "r/MachineLearning", "community", 3, "https://www.reddit.com/r/MachineLearning/top/.rss?t=day"),
+  // r/LocalLLaMA and r/MachineLearning were removed 2026-12-22: Reddit answers anonymous feed requests with 403/404/429
+  // (failing since 2026-11-17). Bringing them back needs a Reddit OAuth app.
   { id: "lobsters", name: "Lobsters", lane: "community", tier: 3, kind: "lobsters", url: "https://lobste.rs/t/ai.json" },
 
   // Press and analysis
