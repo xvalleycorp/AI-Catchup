@@ -4,9 +4,13 @@
 // any other page goes through a small readability pass: drop chrome, keep paragraphs, headings and list items.
 // A page that yields too little text (paywall, app shell) counts as unread, and the caller falls back to the feed text.
 
+import { guardedFetch } from "./net-guard.mjs";
+
 const UA = "Mozilla/5.0 (compatible; DXA-CatchupReader/1.0; +https://catchup.xai.io.vn)";
 const TIMEOUT_MS = 20_000;
 const MAX_BYTES = 2_500_000;
+/** Cap on markup handed to the readability regexes (they are quadratic on adversarial input). */
+const MAX_HTML_CHARS = 200_000;
 /** Below this, the page is most likely a shell or a paywall. */
 export const MIN_READABLE = 400;
 
@@ -33,6 +37,8 @@ function meta(html, name) {
 
 /** Main text of an HTML page. */
 export function htmlToText(html) {
+  // The tag regexes below are quadratic on hostile markup; an article's text sits well within this prefix.
+  if (html.length > MAX_HTML_CHARS) html = html.slice(0, MAX_HTML_CHARS);
   const description = meta(html, "og:description") ?? meta(html, "description");
   let doc = html
     .replace(/<!--[\s\S]*?-->/g, " ")
@@ -61,8 +67,10 @@ export function htmlToText(html) {
 async function get(url, accept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", extra = {}, retry = true) {
   let res;
   try {
-    res = await fetch(url, { headers: { "User-Agent": UA, Accept: accept, "Accept-Language": "en,vi;q=0.8", ...extra }, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // guardedFetch refuses loopback, LAN and metadata addresses, on the first URL and on every redirect.
+    res = await guardedFetch(url, { headers: { "User-Agent": UA, Accept: accept, "Accept-Language": "en,vi;q=0.8", ...extra }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (e) {
+    if (/bị chặn|Không đọc|không hợp lệ|chuyển hướng|thông tin đăng nhập/.test(e?.message ?? "")) throw e; // a refusal is final
     // One retry for a dropped connection; a refusal (HTTP 4xx) is final and handled by the caller.
     if (!retry) throw e;
     await new Promise((r) => setTimeout(r, 2000));

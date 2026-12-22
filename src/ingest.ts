@@ -64,10 +64,28 @@ async function fetchSource(source: Source, env: Env, now: number): Promise<RawIt
   return raw;
 }
 
+/**
+ * A story link the M5 agent may be asked to read: http(s), default port, a dotted public-looking hostname.
+ * The agent re-checks with DNS (agent/net-guard.mjs); this keeps obviously internal links out of the queue.
+ */
+export function isPublicStoryUrl(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  if (u.username || u.password || (u.port && u.port !== "80" && u.port !== "443")) return false;
+  const host = u.hostname.toLowerCase();
+  if (host.startsWith("[") || /^[0-9.]+$/.test(host) || !host.includes(".")) return false;
+  return !/(^|\.)(localhost|local|internal|lan|home|corp|intranet|ts\.net|home\.arpa)$/.test(host);
+}
+
 function toRow(item: RawItem, source: Source, now: number, hasRunBefore: boolean) {
   const verdict = classify(item, source);
   if (!verdict.keep) return null;
-  const url = /^https?:\/\//i.test(item.url) ? item.url : null;
+  const url = isPublicStoryUrl(item.url) ? item.url : null;
   if (!url) return null;
   // A first crawl of a dateless page must not flood the board with "new" items.
   const fallback = source.live || hasRunBefore ? now : now - FIRST_RUN_BACKDATE_MS;
