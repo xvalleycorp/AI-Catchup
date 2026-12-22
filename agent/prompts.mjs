@@ -94,14 +94,17 @@ export const BRIEF_SCHEMA = {
   },
 };
 
+const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
 /** Messages for the session brief; stories come from /api/agent/brief-input. */
 export function briefMessages(stories) {
   const list = stories.map((s) => [
     `key: ${s.key}`,
     `nguồn: ${s.sourceName} · kênh ${s.lane} · impact ${s.impact ?? "?"}${s.mustReasons?.length ? ` · được chọn: ${s.mustReasons.join("; ")}` : ""}`,
     `tiêu đề: ${s.titleVi || s.title}`,
-    `tóm tắt: ${s.summary}`,
-    s.why ? `ý nghĩa: ${s.why}` : null,
+    // Keep the brief prompt well inside the model's context: 25 stories at about 150 tokens each.
+    `tóm tắt: ${clip(s.summary, 400)}`,
+    s.why ? `ý nghĩa: ${clip(s.why, 250)}` : null,
   ].filter(Boolean).join("\n")).join("\n\n");
   return [
     { role: "system", content: EDITOR },

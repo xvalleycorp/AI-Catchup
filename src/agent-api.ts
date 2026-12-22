@@ -9,8 +9,10 @@
 //   POST /api/agent/brief            the session brief
 //   POST /api/agent/publish          rebuild the page from what was posted (runs as a Workflow, not here)
 //   POST /api/agent/heartbeat        agent version, model and note, for operations
+//   POST /api/agent/telegram-test    one test message to the configured Telegram channel
 
 import { SOURCE_BY_ID } from "./sources";
+import { testTelegram } from "./telegram";
 import type { AiBriefInput } from "./types";
 
 const DAY = 86_400_000;
@@ -228,7 +230,7 @@ FROM items i JOIN item_ai a ON a.url_key = i.url_key AND a.status = 'ok'
 WHERE i.published_at >= ?1 OR i.first_seen >= ?1
 GROUP BY i.url_key
 ORDER BY (i.reasons != '[]') DESC, COALESCE(a.impact, 0) DESC, score DESC
-LIMIT 40`;
+LIMIT 25`;
 
 async function briefInput(env: Env, now: number): Promise<Response> {
   const rows = await env.DB.prepare(BRIEF_INPUT_SQL).bind(now - DAY).all<Record<string, unknown>>();
@@ -291,6 +293,12 @@ export async function handleAgent(request: Request, env: Env): Promise<Response>
       case "POST /api/agent/brief": return await brief(request, env, now);
       case "POST /api/agent/publish": return await publish(env, now);
       case "POST /api/agent/heartbeat": return await heartbeat(request, env, now);
+      case "POST /api/agent/telegram-test":
+        try {
+          return json(await testTelegram(env, now));
+        } catch (e) {
+          throw new HttpError(502, "telegram_failed", e instanceof Error ? e.message : String(e));
+        }
     }
     return json({ error: { code: "not_found", message: "Không có endpoint này." } }, 404);
   } catch (e) {

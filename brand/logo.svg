@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" width="640" height="640">
+  <!-- AI Catchup: terminal prompt over a radar sweep. Everything sits inside the circle Telegram crops to. -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="62%">
+      <stop offset="0" stop-color="#0f2416"/>
+      <stop offset="1" stop-color="#050906"/>
+    </radialGradient>
+    <linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#39ff6a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#39ff6a" stop-opacity=".28"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="9" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="640" height="640" fill="url(#bg)"/>
+  <!-- radar rings and sweep -->
+  <g fill="none" stroke="#39ff6a" stroke-opacity=".16" stroke-width="3">
+    <circle cx="320" cy="320" r="250"/>
+    <circle cx="320" cy="320" r="185"/>
+    <circle cx="320" cy="320" r="120"/>
+  </g>
+  <path d="M320 320 L570 320 A250 250 0 0 0 497 143 Z" fill="url(#sweep)"/>
+  <!-- blips: new stories -->
+  <circle cx="468" cy="196" r="11" fill="#ffb000" filter="url(#glow)"/>
+  <circle cx="176" cy="438" r="8" fill="#39ff6a" fill-opacity=".7"/>
+  <circle cx="452" cy="452" r="6" fill="#39ff6a" fill-opacity=".5"/>
+  <!-- prompt: > AI_ -->
+  <g filter="url(#glow)">
+    <path d="M150 262 L222 320 L150 378" fill="none" stroke="#ffb000" stroke-width="30" stroke-linecap="square" stroke-linejoin="miter"/>
+    <text x="252" y="372" font-family="JetBrains Mono, Menlo, SF Mono, monospace" font-weight="800" font-size="150" fill="#39ff6a" letter-spacing="-4">AI</text>
+    <rect x="452" y="352" width="58" height="22" fill="#ffb000"/>
+  </g>
+</svg>

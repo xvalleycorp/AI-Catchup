@@ -3,6 +3,7 @@ import { rebuildHistory } from "./history";
 import { ingestLifecycle, ingestSource, recordFailure } from "./ingest";
 import { LIFECYCLE_SOURCES, SOURCES } from "./sources";
 import { rebuildSnapshot } from "./snapshot";
+import { pushTelegram } from "./telegram";
 
 const SOURCE_STEP = { retries: { limit: 2, delay: "1 minute", backoff: "exponential" }, timeout: "2 minutes" } as const;
 
@@ -18,6 +19,13 @@ export class CatchupRun extends WorkflowEntrypoint<Env, { mode?: "snapshot" } | 
     // The local agent posted new analyses: rebuild the page only, without fetching any source.
     if (event.payload?.mode === "snapshot") {
       await step.do("snapshot", () => rebuildSnapshot(this.env, now));
+      // New brief or urgent stories go out to Telegram; a channel failure never undoes the page.
+      try {
+        const sent = await step.do("telegram", { retries: { limit: 3, delay: "30 seconds", backoff: "exponential" }, timeout: "1 minute" }, () => pushTelegram(this.env, now));
+        console.log(JSON.stringify({ event: "telegram", ...sent }));
+      } catch (e) {
+        console.warn(JSON.stringify({ event: "telegram_failed", error: e instanceof Error ? e.message : String(e) }));
+      }
       return { ok: 0, failed };
     }
 
