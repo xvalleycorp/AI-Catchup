@@ -4,7 +4,6 @@
 // recorded in `notifications` before the next one is sent, so a retried step does not post twice.
 // Needs TELEGRAM_BOT_TOKEN (secret) and TELEGRAM_CHAT_ID (var: @channel or -100… id); without both it does nothing.
 
-import { modelLabel } from "./render";
 import { resolveBrief, type DbItem } from "./snapshot";
 import { SOURCE_BY_ID } from "./sources";
 import type { AiBrief, AiBriefInput } from "./types";
@@ -57,7 +56,7 @@ export function formatBrief(b: AiBrief): string {
   });
   if (b.actions.length) lines.push("", "<b>Gợi ý cho kiến trúc sư doanh nghiệp</b>", ...b.actions.map((a) => `• ${tgEsc(a)}`));
   if (b.watch.length) lines.push("", "<b>Cần theo dõi tiếp</b>", ...b.watch.map((w) => `• ${tgEsc(w)}`));
-  return fit(lines, [`<i>Do AI (${tgEsc(modelLabel(b.model))}, máy chủ nội bộ) viết từ bài gốc, có thể sai sót.</i>`, link(SITE, "Xem đầy đủ trên AI Catchup")]);
+  return fit(lines, [link(SITE, "Xem đầy đủ trên AI Catchup")]);
 }
 
 export interface AlertRow { key: string; url: string; title: string; titleVi: string | null; summary: string; why: string | null; kind: string | null; source: string }
@@ -66,7 +65,7 @@ export function formatAlert(a: AlertRow): string {
   const meta = [KIND_LABEL[a.kind ?? ""], SOURCE_BY_ID.get(a.source)?.name ?? a.source].filter(Boolean).join(" · ");
   const lines = [`🚨 <b>Cần hành động</b> · ${tgEsc(meta)}`, "", `<b>${tgEsc(a.titleVi || a.title)}</b>`, tgEsc(a.summary)];
   if (a.why) lines.push("", `<b>Vì sao quan trọng:</b> ${tgEsc(a.why)}`);
-  return fit(lines, [link(a.url, "Đọc bài gốc"), "<i>Tóm tắt do AI viết, có thể sai sót.</i>"]);
+  return fit(lines, [link(a.url, "Đọc bài gốc")]);
 }
 
 async function send(cfg: TelegramConfig, text: string): Promise<number | null> {
