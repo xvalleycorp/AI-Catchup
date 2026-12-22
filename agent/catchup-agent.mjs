@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { readArticle } from "./extract.mjs";
 import { ANALYSIS_SCHEMA, BRIEF_SCHEMA, PROMPT_VERSION, analysisMessages, briefMessages } from "./prompts.mjs";
 
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // ── Configuration: agent.env next to this file, then the environment ────────
@@ -145,7 +145,21 @@ async function complete(model, messages, schema, name, maxTokens) {
   }
   if (!res.ok) throw new Error(`LLM HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
-  return { value: parseJsonReply(data.choices?.[0]?.message?.content), tokens: data.usage?.total_tokens ?? 0 };
+  const choice = data.choices?.[0];
+  // A reply cut at max_tokens is broken JSON; say so instead of reporting a parse error.
+  if (choice?.finish_reason === "length") throw new Error(`Model bị cắt ở ${maxTokens} token`);
+  return { value: parseJsonReply(choice?.message?.content), tokens: data.usage?.total_tokens ?? 0 };
+}
+
+/** One retry: a long reply occasionally comes back cut or malformed; the second try usually parses. */
+async function completeWithRetry(model, messages, schema, name, maxTokens) {
+  try {
+    return await complete(model, messages, schema, name, maxTokens);
+  } catch (e) {
+    if (/^LLM HTTP/.test(e.message)) throw e;
+    log("llm_retry", { name, error: e.message });
+    return complete(model, messages, schema, name, maxTokens);
+  }
 }
 
 // ── One run ─────────────────────────────────────────────────────────────────
@@ -160,7 +174,7 @@ async function analyse(model, job) {
   }
   if (!article.text && !job.feedText && !job.title) throw new Error(readError || "Không có nội dung");
   const started = Date.now();
-  const { value, tokens } = await complete(model, analysisMessages(job, article), ANALYSIS_SCHEMA, "story_reading", 1200);
+  const { value, tokens } = await complete(model, analysisMessages(job, article), ANALYSIS_SCHEMA, "story_reading", 2000);
   log("analysed", { key: job.key, source: job.source, full: article.full, readError, impact: value.impact, ms: Date.now() - started, tokens });
   return { key: job.key, ok: true, ...value, readFull: article.full };
 }
@@ -168,7 +182,7 @@ async function analyse(model, job) {
 async function writeBrief(model) {
   const { stories = [] } = await site("GET", "/api/agent/brief-input");
   if (stories.length < 3) return log("brief_skipped", { reason: "too_few_stories", n: stories.length });
-  const { value } = await complete(model, briefMessages(stories), BRIEF_SCHEMA, "session_brief", 3000);
+  const { value } = await completeWithRetry(model, briefMessages(stories), BRIEF_SCHEMA, "session_brief", 6000);
   const known = new Set(stories.map((s) => s.key));
   value.items = (value.items ?? []).map((it) => ({ ...it, refs: (it.refs ?? []).filter((k) => known.has(k)) }));
   if (cfg.dryRun) return log("brief_dry_run", { brief: value });
