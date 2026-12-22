@@ -48,3 +48,64 @@ describe("talking to the model", () => {
     expect(analysisMessages(job, { text: "abc", full: true })[1].content).toContain("Nội dung bài");
   });
 });
+
+describe("outbound request guard", async () => {
+  const { assertPublicUrl, guardedFetch, isPrivateAddress } = await import("../agent/net-guard.mjs");
+  const pub = async () => [{ address: "93.184.216.34", family: 4 }];
+  const to = (address) => async () => [{ address, family: address.includes(":") ? 6 : 4 }];
+
+  it("classifies private and public addresses", () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "100.100.100.100", "0.0.0.0", "::1", "::", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "::ffff:7f00:1"]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ["93.184.216.34", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700:4700::1111"]) {
+      expect(isPrivateAddress(ip), ip).toBe(false);
+    }
+  });
+
+  it("refuses internal targets before any request is made", async () => {
+    for (const url of [
+      "http://127.0.0.1:1235/v1/models", "http://localhost/", "http://192.168.1.1/", "http://[::1]/", "http://169.254.169.254/latest/meta-data/",
+      "https://nas.local/", "https://router/", "https://example.com:8080/", "ftp://example.com/", "file:///etc/passwd", "https://user:pw@example.com/", "http://2130706433/",
+    ]) {
+      await expect(assertPublicUrl(url, pub), url).rejects.toThrow();
+    }
+    await expect(assertPublicUrl("https://example.com/a", pub)).resolves.toBeInstanceOf(URL);
+  });
+
+  it("refuses a public name that resolves to a private address", async () => {
+    await expect(assertPublicUrl("https://rebind.example.com/", to("192.168.1.10"))).rejects.toThrow(/nội bộ/);
+    await expect(assertPublicUrl("https://rebind.example.com/", to("fd12::1"))).rejects.toThrow(/nội bộ/);
+  });
+
+  it("re-validates every redirect and never follows one to the local network", async () => {
+    const seen = [];
+    const fetcher = async (url) => {
+      seen.push(url);
+      return new Response(null, { status: 302, headers: { location: "http://127.0.0.1:1235/v1/models" } });
+    };
+    await expect(guardedFetch("https://example.com/story", {}, { fetcher, resolve: pub })).rejects.toThrow(/bị chặn|Không đọc/);
+    expect(seen).toEqual(["https://example.com/story"]);
+  });
+
+  it("drops credentials when a redirect leaves the original host, and stops redirect loops", async () => {
+    const calls = [];
+    const fetcher = async (url, init) => {
+      calls.push({ url, auth: init.headers.Authorization });
+      return url.includes("api.example.com")
+        ? new Response(null, { status: 302, headers: { location: "https://other.example.org/x" } })
+        : new Response("ok");
+    };
+    const res = await guardedFetch("https://api.example.com/r", { headers: { Authorization: "Bearer t" } }, { fetcher, resolve: pub });
+    expect(await res.text()).toBe("ok");
+    expect(calls).toEqual([{ url: "https://api.example.com/r", auth: "Bearer t" }, { url: "https://other.example.org/x", auth: undefined }]);
+    const loop = async () => new Response(null, { status: 301, headers: { location: "/again" } });
+    await expect(guardedFetch("https://example.com/", {}, { fetcher: loop, resolve: pub })).rejects.toThrow(/chuyển hướng/);
+  });
+
+  it("bounds the markup given to the readability pass", () => {
+    const started = Date.now();
+    htmlToText("<p>".repeat(1_000_000));
+    expect(Date.now() - started).toBeLessThan(15_000);
+  }, 20_000);
+});
