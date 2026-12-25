@@ -13,7 +13,7 @@ const UNDATED = quoted(SOURCES.filter((s) => s.live).map((s) => s.id));
 const OWN_CHANNELS = quoted(SOURCES.filter((s) => s.lane === "labs").map((s) => s.id));
 const DAILY_TRENDING = quoted(["gh-trend-all", "gh-trend-py", "gh-trend-ts"]);
 // Security news and exploited CVEs count towards the AI timeline only when they are about AI.
-const SECURITY_FEEDS = quoted(SOURCES.filter((s) => s.lane === "threats" || s.lane === "kev").map((s) => s.id));
+const SECURITY_FEEDS = quoted(SOURCES.filter((s) => s.lane === "threats" || s.lane === "kev" || s.lane === "vnbank").map((s) => s.id));
 const AI_ONLY = `(source NOT IN (${SECURITY_FEEDS}) OR topics LIKE '%"aisec"%')`;
 
 const dayExpr = `date((published_at + ${VN_OFFSET_MS}) / 1000, 'unixepoch')`;

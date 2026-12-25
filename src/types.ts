@@ -1,8 +1,9 @@
 /**
  * "security" holds advisories for AI libraries, "threats" security press (AI-related attacks and major incidents),
- * "kev" vulnerabilities CISA has confirmed are being exploited.
+ * "kev" vulnerabilities CISA has confirmed are being exploited, "vnbank" information security at Vietnamese banks
+ * and financial institutions.
  */
-export type Lane = "labs" | "github" | "models" | "papers" | "community" | "news" | "tools" | "industry" | "security" | "threats" | "kev";
+export type Lane = "labs" | "github" | "models" | "papers" | "community" | "news" | "tools" | "industry" | "security" | "threats" | "kev" | "vnbank";
 
 export type SourceKind =
   | "rss"
@@ -33,6 +34,8 @@ export interface Source {
   live?: boolean;
   /** Read only this many bytes of a newest-first response. */
   maxBytes?: number;
+  /** Read more entries than the default 40: for busy general feeds scanned only twice a day. */
+  maxItems?: number;
   /** Every AI story from this trade publication belongs to this industry. */
   sector?: string;
   /** General trade press mentions AI in passing, so AI must be in the headline itself. */

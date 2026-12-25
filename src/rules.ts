@@ -164,13 +164,13 @@ const TIER_BASE: Record<Source["tier"], number> = { 1: 50, 2: 28, 3: 18 };
 const WEEKLY_THRESHOLD_FACTOR = 6;
 
 /** Keeps any one channel from filling the must-see list, however large its numbers are. */
-export const MUST_LANE_CAP: Record<Lane, number> = { labs: 4, github: 1, models: 1, community: 2, papers: 0, news: 3, tools: 0, industry: 3, security: 1, threats: 2, kev: 1 };
+export const MUST_LANE_CAP: Record<Lane, number> = { labs: 4, github: 1, models: 1, community: 2, papers: 0, news: 3, tools: 0, industry: 3, security: 1, threats: 2, kev: 1, vnbank: 2 };
 
 /** Prolific sources (OpenAI publishes daily) must not bury the others in their column. */
 export const LANE_SOURCE_CAP: Partial<Record<Lane, number>> = { labs: 6, news: 6, community: 18, industry: 6, threats: 12 };
 
 /** Hours for a score to halve, by lane. */
-export const HALF_LIFE_H: Record<Lane, number> = { labs: 96, github: 48, models: 72, papers: 48, community: 36, news: 36, tools: 96, industry: 72, security: 168, threats: 72, kev: 168 };
+export const HALF_LIFE_H: Record<Lane, number> = { labs: 96, github: 48, models: 72, papers: 48, community: 36, news: 36, tools: 96, industry: 72, security: 168, threats: 72, kev: 168, vnbank: 96 };
 
 // ── Security news ────────────────────────────────────────────────────────────
 /** Attackers putting AI to work. Strong enough phrasing to trust in a summary, not only a title. */
@@ -259,6 +259,136 @@ export function classifyThreat(item: RawItem): ThreatVerdict {
   return { keep: true, ai, tags, cves: [...new Set(text.match(CVE_ID) ?? [])].slice(0, 2), boost, reasons };
 }
 
+// ── Security at Vietnamese banks and financial institutions ──────────────────
+// JavaScript's \b only knows ASCII letters, so Vietnamese words are delimited by hand.
+const words = (alternatives: string[], flags = "iu") => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}])`, flags);
+
+/** Names that identify a Vietnamese institution on their own. Short acronyms are matched in capitals only. */
+const VN_INSTITUTION = words([
+  "vietcombank", "vietinbank", "bidv", "agribank", "techcombank", "mb ?bank", "vpbank", "sacombank", "hdbank", "tpbank", "seabank", "lpbank", "eximbank",
+  "nam a bank", "abbank", "bac a bank", "vietabank", "vietbank", "kienlongbank", "pvcombank", "bvbank", "saigonbank", "pgbank", "baoviet bank", "gpbank",
+  "vcbneo", "vikki", "co-opbank", "timo", "cake by vpbank", "liobank", "tnex", "shinhan (?:bank )?việt nam", "fe credit", "vietcredit", "momo", "zalopay",
+  "vnpay", "viettel money", "shinhan bank vietnam", "vndirect", "napas", "ngân hàng nhà nước", "trung tâm thông tin tín dụng",
+]);
+const VN_INSTITUTION_CASED = words(["SCB", "ACB", "VIB", "SHB", "MSB", "OCB", "NCB", "MBV", "NHNN", "CIC", "TCBS", "VCBS", "SBV"], "u");
+const VN_PLACE = words(["việt nam", "người việt", "viet ?nam(?:ese)?", "hà nội", "tp\\.? ?hcm", "bộ công an", "thủ tướng", "a05", "hiệp hội an ninh mạng"]);
+/** Vietnamese press also covers incidents abroad; those are a different list. */
+const ABROAD = words([
+  "campuchia", "canada", "vương quốc anh", "hàn quốc", "nhật bản", "trung quốc", "ấn độ", "bangladesh", "singapore",
+  "thái lan", "indonesia", "malaysia", "philippines", "đài loan", "hồng kông", "hong kong", "australia", "new zealand", "ukraine", "bồ đào nha", "tây ban nha", "brazil", "iran", "israel",
+  "châu âu", "châu á", "châu phi", "phố wall", "bank of \\w+",
+]);
+/** Country names that are also everyday syllables ("giải pháp", "lưu ý", "đạo đức", "anh") count only when capitalised and in place. */
+const ABROAD_CASED = words(["Mỹ", "Úc", "Nga", "Bỉ", "Pháp(?! luật)", "Đức", "Ý(?! kiến)", "EU", "ECB", "Fed", "(?:[Tt]ại|[Nn]ước|[Nn]gân hàng|[Tt]ài chính|[Dd]ân|[Cc]ủa) Anh"], "u");
+const BRITAIN_FIRST = /^Anh(?!\p{L})/u;
+const abroad = (s: string) => ABROAD.test(s) || ABROAD_CASED.test(s) || BRITAIN_FIRST.test(s);
+/** In a headline this means the world at large; in a summary it is only background. */
+const WORLDWIDE = words(["toàn cầu", "thế giới"]);
+const VN_FINANCE = words([
+  "ngân hàng", "nhà băng", "tổ chức tín dụng", "tổ chức tài chính", "công ty tài chính", "công ty chứng khoán", "sàn chứng khoán", "công ty bảo hiểm", "ví điện tử",
+  "trung gian thanh toán", "ngành tài chính", "ngành chứng khoán", "fintech", "mobile banking", "internet banking", "banks?", "banking", "financial", "securities firm", "brokerage", "e-wallet",
+]);
+
+export const VN_SEC_TAGS = {
+  unconfirmed: "Chưa xác nhận",
+  attack: "Tấn công mạng",
+  breach: "Lộ, lọt dữ liệu",
+  outage: "Gián đoạn dịch vụ",
+  fraud: "Giả mạo, lừa đảo số",
+  flaw: "Lỗ hổng bảo mật",
+  defence: "An toàn thông tin",
+  scope: "Tài chính Việt Nam",
+} as const;
+
+const VN_ATTACK = words(["tấn công mạng", "tấn công (?:ransomware|ddos|có chủ đích|mã hóa)", "tin tặc", "hacker", "ransomware", "ddos", "mã độc", "xâm nhập (?:trái phép|hệ thống|mạng)", "sự cố an ninh mạng", "cyber-?attacks?", "hack(?:ed|ers?)", "malware"]);
+const VN_BREACH = /(?<!\p{L})(?:lộ|lọt|rò rỉ|đánh cắp|rao bán|mua bán|leak\w*|stolen)(?!\p{L}).{0,30}(?:dữ liệu|thông tin (?:cá nhân|khách hàng|tài khoản|thẻ)|\bdata\b)|\bdata breach/iu;
+const VN_OUTAGE = /(?:gián đoạn|tạm ngừng|tạm dừng|ngừng|bảo trì|tê liệt|\bsập|outage).{0,40}(?:dịch vụ|ứng dụng|\bapp\b|trực tuyến|hệ thống|đột xuất|online)|(?:ứng dụng|\bapp\b|hệ thống|dịch vụ).{0,30}(?:gián đoạn|bảo trì|tê liệt|\bsập|không thể truy cập|hoạt động trở lại)|không thể (?:truy cập|đăng nhập)|sau sự cố|sự cố (?:hệ thống|kỹ thuật|bảo trì|công nghệ)/iu;
+/** An outage under way. Planned work, recovery notices and fee disputes are listed without being a must-see. */
+const VN_DOWN = /gián đoạn|ngừng|tạm dừng|tê liệt|\bsập|không thể|outage/iu;
+const VN_PLANNED = /định kỳ|theo kế hoạch|nâng cấp|trở lại/iu;
+/** Digital impersonation and account takeover, not every fraud case that involves a bank. */
+const VN_FRAUD = /giả mạo|mạo danh|deepfake|phishing|lừa đảo (?:trực tuyến|qua mạng|trên mạng|online|công nghệ cao)|(?:website|ứng dụng|\bapp\b|tin nhắn|fanpage|mã qr) giả|chiếm (?:đoạt|quyền).{0,20}tài khoản|(?:đánh cắp|lộ|lấy cắp).{0,12}(?:\botp\b|mật khẩu)|tài khoản (?:lừa đảo|nghi ngờ|gian lận)|nghi (?:ngờ )?(?:liên quan (?:đến )?)?(?:gian lận|lừa đảo)|cảnh báo.{0,30}lừa đảo|mất tiền.{0,25}(?:online|trực tuyến)/iu;
+const VN_FLAW = /lỗ hổng (?:an ninh|bảo mật|nghiêm trọng|zero-?day)|\bCVE-\d{4}|zero-?day/iu;
+const VN_DEFENCE = words(["an ninh mạng", "an toàn thông tin", "an toàn,? bảo mật", "an ninh,? an toàn", "bảo mật", "mật khẩu", "sinh trắc học", "bảo vệ dữ liệu cá nhân", "cybersecurity", "cyber security", "phòng,? chống (?:lừa đảo|gian lận)"]);
+const VN_UNCONFIRMED = /thực hư|nghi vấn|nghi (?:bị|do)|tin đồn|bác (?:bỏ|tin)|phủ nhận|chưa xác nhận|\brumou?r|\bdenies\b/iu;
+/** In a summary only an explicit denial or rumour counts; "nghi vấn" there is often about something else. */
+const VN_DENIED = /tin đồn|bác bỏ (?:thông )?tin|phủ nhận|chưa xác nhận/iu;
+const VN_REGULATOR = /(?:ngân hàng nhà nước|nhnn|bộ công an|thủ tướng|a05).{0,60}(?:yêu cầu|chỉ đạo|chỉ thị|ban hành|cảnh báo|quy định|đề nghị|công điện)|thông tư|nghị định|công điện/iu;
+const VN_PROMO = /ưu đãi|khuyến m[ãạ]i|hoàn tiền|tuyển dụng|vinh danh|giải thưởng|đạt (?:giải|chứng nhận)|lãi suất|giá vàng|cổ phiếu|cổ tức/iu;
+
+export interface VnFinanceVerdict {
+  keep: boolean;
+  tags: string[];
+  boost: number;
+  reasons: string[];
+}
+
+/**
+ * Information security at banks and financial institutions in Vietnam: attacks, leaks, outages, digital fraud, directives.
+ * The headline must carry the security subject. The institution may come from the summary, except for outages
+ * and general security talk, which are too common elsewhere.
+ */
+export function classifyVnFinance(item: RawItem): VnFinanceVerdict {
+  const title = item.title.normalize("NFC");
+  const summary = (item.summary ?? "").normalize("NFC");
+  const none: VnFinanceVerdict = { keep: false, tags: [], boost: 0, reasons: [] };
+  if (VN_PROMO.test(title)) return none;
+
+  const attack = VN_ATTACK.test(title);
+  const breach = VN_BREACH.test(title);
+  const fraud = VN_FRAUD.test(title);
+  const flaw = VN_FLAW.test(title);
+  const outage = VN_OUTAGE.test(title);
+  const defence = VN_DEFENCE.test(title);
+  if (!attack && !breach && !fraud && !flaw && !outage && !defence) return none;
+
+  const named = (s: string) => VN_INSTITUTION.test(s) || VN_INSTITUTION_CASED.test(s);
+  const financeTitle = named(title) || VN_FINANCE.test(title);
+  const financeSummary = named(summary) || VN_FINANCE.test(summary);
+  if (!financeTitle && !(financeSummary && (attack || breach || fraud || flaw))) return none;
+
+  const vietnamTitle = named(title) || VN_PLACE.test(title);
+  if (!vietnamTitle) {
+    if (abroad(title) || WORLDWIDE.test(title)) return none;
+    if (abroad(summary) && !named(summary) && !VN_PLACE.test(summary)) return none;
+  }
+
+  const incident = attack || breach || outage;
+  const unconfirmed = incident && (VN_UNCONFIRMED.test(title) || VN_DENIED.test(summary));
+  const tags: string[] = [];
+  if (unconfirmed) tags.push(VN_SEC_TAGS.unconfirmed);
+  if (attack) tags.push(VN_SEC_TAGS.attack);
+  if (breach) tags.push(VN_SEC_TAGS.breach);
+  if (outage) tags.push(VN_SEC_TAGS.outage);
+  if (flaw) tags.push(VN_SEC_TAGS.flaw);
+  if (fraud) tags.push(VN_SEC_TAGS.fraud);
+  if (!tags.length) tags.push(VN_SEC_TAGS.defence);
+
+  const regulator = VN_REGULATOR.test(title) && (attack || breach || flaw || defence);
+  const boost = (attack ? 18 : 0) + (breach ? 16 : 0) + (outage ? 10 : 0) + (flaw ? 8 : 0) + (fraud ? 4 : 0) + (named(title) ? 8 : 0) + (regulator ? 12 : 0);
+  const reasons: string[] = [];
+  if (regulator) reasons.push("Chỉ đạo an ninh mạng cho ngân hàng Việt Nam");
+  // A rumour about a named bank is listed with its label, never promoted to the must-see list.
+  else if ((attack || breach || (outage && VN_DOWN.test(title) && !VN_PLANNED.test(title))) && financeTitle && vietnamTitle && !unconfirmed) reasons.push("Sự cố an ninh, dịch vụ tại tổ chức tài chính Việt Nam");
+  return { keep: true, tags, boost, reasons };
+}
+
+/** Institutions a headline names, so several reports of one incident take a single must-see slot. The regulator is not one. */
+export function vnInstitutionsIn(title: string): string[] {
+  const t = title.normalize("NFC");
+  return [VN_INSTITUTION, VN_INSTITUTION_CASED]
+    .flatMap((re) => [...t.matchAll(new RegExp(re.source, `${re.flags}g`))].map((m) => m[0].toLowerCase()))
+    .filter((n) => !/^(ngân hàng nhà nước|nhnn|sbv)$/.test(n));
+}
+
+/** International press: the headline has to say Vietnam, since the outlet does not imply it. */
+const saysVietnam = (title: string) => VN_PLACE.test(title) || VN_INSTITUTION.test(title);
+
+/** Stories for the Vietnamese-finance list, whichever feed carried them. */
+export function isVnFinanceRow(lane: Lane, metric: string | null | undefined): boolean {
+  return lane === "vnbank" || (lane === "threats" && (metric ?? "").split(" · ").includes(VN_SEC_TAGS.scope));
+}
+
 /** A KEV entry for an AI product: exploited in the wild, so as urgent as it gets. */
 export function isAiProduct(text: string): boolean {
   return AI_TARGET.test(text) || isAiRelated(text);
@@ -278,6 +408,17 @@ export interface Classified {
 export function classify(item: RawItem, source: Source): Classified {
   const text = `${item.title} ${item.summary ?? ""}`;
   const drop = { keep: false, topics: [], baseScore: 0, reasons: [] };
+  if (source.lane === "vnbank" || (source.lane === "threats" && saysVietnam(item.title))) {
+    const v = classifyVnFinance(item);
+    if (v.keep) {
+      const ai = isAiRelated(item.title) || /deepfake/i.test(item.title);
+      return {
+        keep: true, topics: ai ? [...new Set(["aisec", ...topicsOf(item.title)])] : [], baseScore: TIER_BASE[source.tier] + v.boost, reasons: v.reasons,
+        metric: [...v.tags, ...(source.lane === "threats" ? [VN_SEC_TAGS.scope] : [])].join(" · "), offTrack: !ai,
+      };
+    }
+    if (source.lane === "vnbank") return drop;
+  }
   if (source.lane === "threats") {
     const v = classifyThreat(item);
     if (!v.keep) return drop;

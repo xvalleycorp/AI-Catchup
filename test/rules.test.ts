@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BANK_THEMES, BANKS, canonicalUrl, classify, classifyThreat, decayed, entitiesIn, isAiRelated, orgsOf, sectorsOf, topicsOf } from "../src/rules";
+import { BANK_THEMES, BANKS, canonicalUrl, classify, classifyThreat, classifyVnFinance, decayed, entitiesIn, isAiRelated, isVnFinanceRow, orgsOf, sectorsOf, topicsOf } from "../src/rules";
 import type { Source } from "../src/types";
 
 const src = (over: Partial<Source>): Source => ({ id: "x", name: "X", lane: "news", tier: 2, kind: "rss", url: "https://x", ...over });
@@ -143,6 +143,52 @@ it("reads banking themes and bank names from titles", () => {
 
 it("recognises Vietnamese AI wording", () => {
   expect(isAiRelated("Ứng dụng trí tuệ nhân tạo tại ngân hàng")).toBe(true);
+});
+
+describe("security at Vietnamese financial institutions", () => {
+  const verdict = (title: string, summary = "") => classifyVnFinance({ title, url: "https://x", summary });
+
+  it.each([
+    ["Shinhan Bank Việt Nam gián đoạn dịch vụ 4 ngày liên tiếp sau khi bị tấn công mạng", ["Tấn công mạng", "Gián đoạn dịch vụ"], true],
+    ["Ngân hàng số Timo gián đoạn dịch vụ giữa cao điểm thanh toán cuối năm", ["Gián đoạn dịch vụ"], true],
+    ["Ngân hàng Nhà nước yêu cầu hệ thống chủ động ứng phó tấn công mạng", ["Tấn công mạng"], true],
+    ["Nhận diện một số xu hướng và rủi ro an ninh mạng trong lĩnh vực ngân hàng năm 2027", ["An toàn thông tin"], false],
+    ["Deepfake và giả mạo danh tính thách thức hệ thống bảo mật ngân hàng số", ["Giả mạo, lừa đảo số"], false],
+    ["Ứng dụng Ngân hàng số Timo hoạt động trở lại", ["Gián đoạn dịch vụ"], false],
+    // A rumour is labelled and never promoted.
+    ["Thực hư Ngân hàng Shinhan Việt Nam bị tấn công mạng", ["Chưa xác nhận", "Tấn công mạng"], false],
+  ])("tags %s", (title, tags, must) => {
+    const v = verdict(title);
+    expect(v.tags).toEqual(tags);
+    expect(v.reasons.length > 0).toBe(must);
+  });
+
+  it.each([
+    "Campuchia siết giao dịch liên ngân hàng vì lo tấn công mạng",
+    "Ngân hàng Pháp xác nhận bị tấn công mạng, thất thoát khoảng 100 triệu euro",
+    "Ngành tài chính Anh báo động đỏ trước làn sóng tấn công mạng bằng AI",
+    "Tin tặc nhắm vào ngân hàng máu tại Pháp",
+    "Vietcombank tăng lãi suất tiết kiệm kỳ hạn 12 tháng",
+    "Bắt giám đốc lừa đảo góp vốn bất động sản, vay ngân hàng 10 tỷ",
+    "Apple cảnh báo lỗ hổng bảo mật nghiêm trọng trên iPhone",
+  ])("drops %s", (title) => expect(verdict(title).keep).toBe(false));
+
+  it("does not mistake everyday words for countries", () => {
+    expect(verdict("Ngân hàng triển khai giải pháp bảo mật mới, khách hàng lưu ý", "Biện pháp phù hợp đạo đức nghề nghiệp").keep).toBe(true);
+  });
+
+  it("keeps an incident abroad in the summary out, unless a Vietnamese institution is named", () => {
+    expect(verdict("Tin tặc tấn công 2 ngân hàng lớn", "Vụ việc xảy ra tại Hàn Quốc").keep).toBe(false);
+    expect(verdict("Tin tặc tấn công ngân hàng", "Sau vụ ở Hàn Quốc, Vietcombank cho biết").keep).toBe(true);
+  });
+
+  it("routes international press about Vietnamese banks to the same list", () => {
+    const press = src({ id: "sec-x", name: "The Record", lane: "threats" });
+    const c = classify({ title: "Vietnam bank hit by cyberattack, customer data stolen", url: "https://x" }, press);
+    expect(c.metric).toContain("Tài chính Việt Nam");
+    expect(isVnFinanceRow("threats", c.metric)).toBe(true);
+    expect(isVnFinanceRow("threats", "Đang bị khai thác")).toBe(false);
+  });
 });
 
 describe("security news", () => {

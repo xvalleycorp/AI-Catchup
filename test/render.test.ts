@@ -189,6 +189,21 @@ it("lists AI security news apart from other incidents and exploited CVEs", () =>
   expect(card("kev")).toContain("1 lỗ hổng được xác nhận đang bị khai thác, 1 ở sản phẩm AI");
 });
 
+it("lists Vietnamese finance security on its own, with one must-see slot per institution", () => {
+  const reasons = '["Sự cố an ninh, dịch vụ tại tổ chức tài chính Việt Nam"]';
+  const s = build([
+    item({ id: "a", url_key: "1", source: "vnb-cafef-nh", title: "Timo gián đoạn dịch vụ", metric: "Gián đoạn dịch vụ", reasons }),
+    item({ id: "b", url_key: "2", source: "vnb-dantri-kd", title: "Khách hàng không thể truy cập Timo", metric: "Gián đoạn dịch vụ", reasons }),
+    item({ id: "c", url_key: "3", source: "sec-thn", title: "Vietnam bank hit by cyberattack", metric: "Tấn công mạng · Tài chính Việt Nam" }),
+  ]);
+  expect(s.lanes.vnbank).toHaveLength(3);
+  expect(s.lanes.threats).toHaveLength(0);
+  expect(s.must).toHaveLength(1);
+  expect(s.story!.pulse).toHaveLength(0);
+  const card = renderPage(s, NOW).split('data-lane-key="vnbank"')[1]!.split("</section>")[0]!;
+  expect(card).toContain('class="sev sev-critical">TẤN CÔNG MẠNG');
+});
+
 it("keeps security news that is not about AI out of the AI charts", () => {
   const s = build([
     item({ id: "a", url_key: "1", source: "sec-thn", title: "Microsoft Exchange zero-day exploited", metric: "Đang bị khai thác" }),

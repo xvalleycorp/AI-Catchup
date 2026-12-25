@@ -30,6 +30,11 @@ const threats = (id: string, name: string, url: string, maxBytes?: number): Sour
   id, name, lane: "threats", tier: 2, kind: "rss", url, ...(maxBytes ? { maxBytes } : {}),
 });
 
+/** Vietnamese press: kept only when about security at banks and financial institutions in Vietnam, see classifyVnFinance in rules.ts. */
+const vnPress = (id: string, name: string, url: string, maxBytes = 200_000): Source => ({
+  id: `vnb-${id}`, name, lane: "vnbank", tier: 2, kind: "rss", url, maxItems: 100, maxBytes,
+});
+
 /** Add, remove or tune a source here; nothing else needs to change. */
 export const SOURCES: Source[] = [
   // Official lab channels
@@ -121,6 +126,30 @@ export const SOURCES: Source[] = [
   // CISA's catalog of exploited vulnerabilities, from CISA's own GitHub mirror (cisa.gov refuses automated clients).
   // Newest first, so a prefix covers the last few weeks.
   { id: "sec-kev", name: "CISA KEV", lane: "kev", tier: 1, kind: "kev", url: "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json", maxBytes: 160_000 },
+
+  // Information security at Vietnamese banks and financial institutions. Publisher feeds only: Google News disallows bots on search.
+  vnPress("vnexpress-kd", "VnExpress", "https://vnexpress.net/rss/kinh-doanh.rss"),
+  vnPress("vnexpress-cn", "VnExpress", "https://vnexpress.net/rss/khoa-hoc-cong-nghe.rss"),
+  vnPress("vnexpress-pl", "VnExpress", "https://vnexpress.net/rss/phap-luat.rss"),
+  vnPress("cafef-nh", "CafeF", "https://cafef.vn/tai-chinh-ngan-hang.rss"),
+  vnPress("cafef-kts", "CafeF", "https://cafef.vn/kinh-te-so.rss"),
+  vnPress("cafef-dn", "CafeF", "https://cafef.vn/doanh-nghiep.rss"),
+  vnPress("dantri-kd", "Dân trí", "https://dantri.com.vn/rss/kinh-doanh.rss"),
+  vnPress("dantri-cn", "Dân trí", "https://dantri.com.vn/rss/cong-nghe.rss"),
+  vnPress("vietnamnet-tc", "VietNamNet", "https://vietnamnet.vn/kinh-doanh/tai-chinh.rss"),
+  vnPress("vietnamnet-cn", "VietNamNet", "https://vietnamnet.vn/cong-nghe.rss"),
+  vnPress("thanhnien-nh", "Thanh Niên", "https://thanhnien.vn/rss/kinh-te/ngan-hang.rss"),
+  vnPress("thanhnien-cn", "Thanh Niên", "https://thanhnien.vn/rss/cong-nghe.rss"),
+  vnPress("tuoitre-kd", "Tuổi Trẻ", "https://tuoitre.vn/rss/kinh-doanh.rss"),
+  vnPress("tuoitre-cn", "Tuổi Trẻ", "https://tuoitre.vn/rss/nhip-song-so.rss"),
+  vnPress("vneconomy-kts", "VnEconomy", "https://vneconomy.vn/kinh-te-so.rss"),
+  vnPress("vneconomy-tc", "VnEconomy", "https://vneconomy.vn/tai-chinh.rss"),
+  vnPress("vietnambiz", "VietnamBiz", "https://vietnambiz.vn/tai-chinh/ngan-hang.rss"),
+  vnPress("vietnamfinance", "VietnamFinance", "https://vietnamfinance.vn/ngan-hang.rss"),
+  vnPress("vietnamplus", "VietnamPlus", "https://www.vietnamplus.vn/rss/kinhte/taichinh.rss"),
+  vnPress("tbnh", "Thời báo Ngân hàng", "https://thoibaonganhang.vn/rss_feed/"),
+  vnPress("tinnhanhck", "Tin nhanh Chứng khoán", "https://www.tinnhanhchungkhoan.vn/rss/ngan-hang-7.rss"),
+  vnPress("genk", "GenK", "https://genk.vn/rss/home.rss"),
 
   // Tool releases to watch
   release("anthropics/claude-code", "Claude Code"),
