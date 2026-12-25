@@ -184,6 +184,16 @@ function secRow(r: Row, now: number, src: string, badgeOf: (first: string) => st
 
 const advisoryRow = (r: Row, now: number) => secRow(r, now, r.summary ?? "", (first) => SEVERITY_CLASS[first]);
 const threatRow = (r: Row, now: number) => secRow(r, now, r.sourceName, (first) => THREAT_BADGE[first]);
+const VN_BADGE: Record<string, string> = {
+  "Chưa xác nhận": "sev-medium",
+  "Tấn công mạng": "sev-critical",
+  "Lộ, lọt dữ liệu": "sev-critical",
+  "Gián đoạn dịch vụ": "sev-high",
+  "Lỗ hổng bảo mật": "sev-high",
+  "Giả mạo, lừa đảo số": "sev-medium",
+  "An toàn thông tin": "sev-low",
+};
+const vnRow = (r: Row, now: number) => secRow(r, now, r.sourceName, (first) => VN_BADGE[first]);
 const kevRow = (r: Row, now: number) => secRow(r, now, r.sourceName, (first) => (first === "ĐANG BỊ KHAI THÁC" ? "sev-critical" : undefined));
 
 function lifecycleStatus(retiresAt: number, now: number): { text: string; cls: string } {
@@ -229,18 +239,34 @@ function security(s: Snapshot, now: number): string {
   const threatsDown = feedsDown(s, (id) => id.startsWith("sec-") && !/^sec-(pip|npm|go|kev)$/.test(id));
   const kevDown = feedsDown(s, (id) => id === "sec-kev");
 
+  // Newest first: readers follow an incident as it develops.
+  const vn = [...(s.lanes.vnbank ?? [])].sort((a, b) => b.t - a.t || b.score - a.score);
+  const vnAttacks = vn.filter((r) => /Tấn công mạng|Lộ, lọt dữ liệu/.test(r.metric ?? "")).length;
+  const vnOutages = vn.filter((r) => /Gián đoạn dịch vụ/.test(r.metric ?? "")).length;
+  const vnParts = [vnAttacks ? `${vnAttacks} tin về tấn công, lộ dữ liệu` : "", vnOutages ? `${vnOutages} tin về gián đoạn dịch vụ` : ""].filter(Boolean).join(", ");
+  const vnDown = feedsDown(s, (id) => id.startsWith("vnb-"));
+
   const kpi = (label: string, value: number, note: string, key: string) =>
     `<button type="button" class="kpi kpi-button" data-open-lane="${key}"><span class="kpi-label">${esc(label)}</span><span class="kpi-value">${value}</span><span class="kpi-note">${esc(note)}</span></button>`;
 
-  return `<div class="section-head"><p class="eyebrow">Bảo mật</p><h2>Bảo mật AI &amp; lỗ hổng nghiêm trọng</h2>
-    <p>Tấn công có dùng AI, tấn công vào hệ thống AI, lỗ hổng đang bị khai thác thực tế và lỗ hổng trong thư viện AI. Các danh sách gồm toàn bộ 14 ngày qua, không theo bộ lọc thời gian ở trên.</p></div>
+  return `<div class="section-head"><p class="eyebrow">Bảo mật</p><h2>Bảo mật AI, ngân hàng Việt Nam &amp; lỗ hổng nghiêm trọng</h2>
+    <p>An ninh thông tin tại ngân hàng, tổ chức tài chính Việt Nam, tấn công có dùng AI, tấn công vào hệ thống AI, lỗ hổng đang bị khai thác thực tế và lỗ hổng trong thư viện AI. Các danh sách gồm toàn bộ 14 ngày qua, không theo bộ lọc thời gian ở trên.</p></div>
   <div class="kpis sec-kpis">
+    ${kpi("Ngân hàng & tài chính Việt Nam", vn.length, vnAttacks ? `${vnAttacks} tin về tấn công, lộ dữ liệu` : "Xem danh sách", "vnbank")}
     ${kpi("Tin bảo mật liên quan AI", aiThreats.length, weaponised.length ? `${weaponised.length} vụ AI bị dùng để tấn công` : "Xem danh sách", "threats-ai")}
     ${kpi("Lỗ hổng đang bị khai thác", kev.length, kevAi.length ? `${kevAi.length} ở sản phẩm AI` : kevRansom.length ? `${kevRansom.length} dùng trong ransomware` : "Danh mục CISA KEV", "kev")}
     ${kpi("Lỗ hổng thư viện AI mức cao", serious.length, `${advisories.length} lỗ hổng mới`, "security")}
     ${kpi("Sự cố lớn khác", otherThreats.length, exploitedNews.length ? `${exploitedNews.length} tin lỗ hổng bị khai thác` : "Xem danh sách", "threats")}
   </div>
   <div class="bento">
+    ${secCard({
+      key: "vnbank", cls: "span-12", subject: "an ninh thông tin ngân hàng Việt Nam", eyebrow: "An ninh thông tin · Ngân hàng & tổ chức tài chính Việt Nam",
+      finding: vn.length
+        ? `${vn.length} tin về an ninh thông tin ngành tài chính Việt Nam${vnParts ? `, gồm ${vnParts}` : ""}`
+        : "Chưa ghi nhận tin mới trong 14 ngày",
+      rows: vn.map((r) => vnRow(r, now)), down: vnDown, empty: "Không có tin an ninh thông tin ngành tài chính Việt Nam trong 14 ngày qua.",
+      caption: "VnExpress, CafeF, Dân trí, VietNamNet, Thanh Niên, Tuổi Trẻ, VnEconomy, VietnamBiz, VietnamFinance, VietnamPlus, Thời báo Ngân hàng, Tin nhanh Chứng khoán, GenK. Nhãn gán tự động theo tiêu đề; gián đoạn dịch vụ không đồng nghĩa với bị tấn công.",
+    })}
     ${secCard({
       key: "threats-ai", cls: "span-7", subject: "tin bảo mật", eyebrow: "Tin bảo mật · Liên quan AI",
       finding: aiThreats.length

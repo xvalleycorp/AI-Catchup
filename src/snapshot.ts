@@ -1,4 +1,4 @@
-import { decayed, entitiesIn, LANE_SOURCE_CAP, MUST_LANE_CAP, orgsOf, TOPICS } from "./rules";
+import { decayed, entitiesIn, isVnFinanceRow, LANE_SOURCE_CAP, MUST_LANE_CAP, orgsOf, TOPICS, vnInstitutionsIn } from "./rules";
 import { JOB_WINDOW } from "./agent-api";
 import { buildStory } from "./story";
 import { LIFECYCLE_SOURCES, SOURCE_BY_ID, SOURCES } from "./sources";
@@ -7,7 +7,7 @@ import type { AgentStatus, AiBrief, AiBriefInput, Lane, LifecycleEntry, Row, Row
 const DAY = 86_400_000;
 const LANE_SIZE = 30;
 /** The security pane lists its whole 14-day window. */
-const LANE_SIZE_BY: Partial<Record<Lane, number>> = { threats: 80, kev: 60, security: 60 };
+const LANE_SIZE_BY: Partial<Record<Lane, number>> = { threats: 80, kev: 60, security: 60, vnbank: 60 };
 const BANKING_SIZE = 20;
 const MUST_SIZE = 10;
 const MUST_WINDOW = 7 * DAY;
@@ -61,11 +61,11 @@ export function resolveBrief(id: string, createdAt: number, model: string, input
   };
 }
 
-const LANES: Lane[] = ["labs", "github", "models", "papers", "community", "news", "tools", "industry", "security", "threats", "kev"];
+const LANES: Lane[] = ["labs", "github", "models", "papers", "community", "news", "tools", "industry", "security", "threats", "kev", "vnbank"];
 
-/** Security news and exploited CVEs that are not about AI: shown in the security pane, kept out of AI statistics. */
+/** Security news (Vietnamese finance included) and exploited CVEs that are not about AI: shown in the security pane, kept out of AI statistics. */
 export function isOffTrack(row: Pick<Row, "lane" | "topics">): boolean {
-  return (row.lane === "threats" || row.lane === "kev") && !row.topics.includes("aisec");
+  return (row.lane === "threats" || row.lane === "kev" || row.lane === "vnbank") && !row.topics.includes("aisec");
 }
 
 export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: number; last_err: string | null; last_count: number }[], oldestSeen: number, now: number): Snapshot {
@@ -91,11 +91,13 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
     }
 
     if (age > 14 * DAY) continue;
+    // International press on a Vietnamese bank belongs in the Vietnamese-finance list too.
+    const lane = isVnFinanceRow(source.lane, item.metric) ? "vnbank" : source.lane;
     const row: Row = {
-      id: item.id, title: item.title, url: item.url, source: source.id, sourceName: source.name, lane: source.lane,
+      id: item.id, title: item.title, url: item.url, source: source.id, sourceName: source.name, lane,
       t, firstSeen: item.first_seen, live, metric: item.metric, summary: item.summary, discussUrl: item.discuss_url,
       topics, orgs: isOffTrack({ lane: source.lane, topics }) ? [] : orgsOf(item.title), sectors: JSON.parse(item.sectors ?? "[]") as string[], reasons: JSON.parse(item.reasons) as string[], also: [],
-      score: decayed(item.base_score, age, source.lane),
+      score: decayed(item.base_score, age, lane),
       urlKey: item.url_key,
     };
     const ai = aiOf(item);
@@ -178,7 +180,8 @@ export function buildSnapshot(items: DbItem[], statuses: { id: string; last_ok: 
     .sort(byScore)
     .filter((r) => {
       // Differently titled reports of one model launch take a single slot; the top one keeps all the reasons.
-      const entities = entitiesIn(r.title);
+      // Several reports of one bank's incident do too: the institution is the story.
+      const entities: { key: string }[] = r.lane === "vnbank" ? vnInstitutionsIn(r.title).map((n) => ({ key: `vn:${n}` })) : entitiesIn(r.title);
       const kept = entities.map((e) => mustByEntity.get(e.key)).find(Boolean);
       if (kept) {
         kept.reasons = [...new Set([...kept.reasons, ...r.reasons])];

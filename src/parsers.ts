@@ -1,10 +1,16 @@
 import type { RawItem, Source } from "./types";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+/** Vietnamese feeds may spell letters as entities: &acirc; is "a" plus a circumflex. */
+const ACCENTS: Record<string, string> = { grave: "\u0300", acute: "\u0301", circ: "\u0302", tilde: "\u0303", uml: "\u0308" };
 
 export function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
-    if (e[0] !== "#") return ENTITIES[e.toLowerCase()] ?? m;
+    if (e[0] !== "#") {
+      const accent = /^([a-z])(grave|acute|circ|tilde|uml)$/i.exec(e);
+      if (accent) return (accent[1]! + ACCENTS[accent[2]!.toLowerCase()]!).normalize("NFC");
+      return ENTITIES[e.toLowerCase()] ?? m;
+    }
     const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
   });
@@ -418,7 +424,7 @@ export function parseLifecycle(md: string): LifecycleRow[] {
 
 export function parseSource(source: Source, body: string): RawItem[] {
   switch (source.kind) {
-    case "rss": return parseFeed(body);
+    case "rss": return parseFeed(body, source.maxItems);
     case "gh-trending": return parseTrending(body);
     case "gh-search": return parseGhSearch(body);
     case "gh-release": return parseReleases(body, source.name);

@@ -13,7 +13,7 @@ Toàn cảnh AI trên một trang: tin từ các lab, repo đang lên, model m�
 | Xu hướng | Số mục theo chủ đề trong 7 ngày, các model được nhiều nguồn nhắc đến. Bấm chủ đề để lọc cả trang |
 | 6 cột theo kênh | Lab, GitHub, Model, Paper, Cộng đồng, Báo chí và phân tích |
 | AI trong các ngành | So sánh 9 ngành, đào sâu ngân hàng theo hướng ứng dụng và tên ngân hàng |
-| Bảo mật | Tin bảo mật liên quan AI (AI bị dùng để tấn công, tấn công nhắm vào hệ thống AI), lỗ hổng đang bị khai thác thực tế (CISA KEV), sự cố và lỗ hổng lớn khác, lỗ hổng (GitHub Advisory) của khoảng 40 thư viện AI phổ biến |
+| Bảo mật | An ninh thông tin tại ngân hàng, tổ chức tài chính Việt Nam (tấn công, lộ dữ liệu, gián đoạn dịch vụ, giả mạo, chỉ đạo của NHNN) từ 13 báo trong nước, tin bảo mật liên quan AI (AI bị dùng để tấn công, tấn công nhắm vào hệ thống AI), lỗ hổng đang bị khai thác thực tế (CISA KEV), sự cố và lỗ hổng lớn khác, lỗ hổng (GitHub Advisory) của khoảng 40 thư viện AI phổ biến |
 | Vòng đời model | Lịch ngừng hỗ trợ model của OpenAI, Anthropic, Google Gemini |
 | Bản phát hành công cụ | Bản ổn định mới nhất của Claude Code, Codex CLI, Ollama, llama.cpp… |
 | Dòng thời gian | Xu hướng theo chủ đề và công ty, tích lũy từ ngày đầu thu thập |

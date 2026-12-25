@@ -1059,13 +1059,14 @@
     ["retire [số ngày]", "Model ngừng hỗ trợ trong N ngày tới, mặc định 90."],
     ["vuln [mức | từ khóa]", "Lỗ hổng: thư viện AI và lỗ hổng đang bị khai thác (CISA KEV). Ví dụ vuln exploited, vuln critical, vuln langchain, vuln fortinet."],
     ["threat [ai | từ khóa]", "Tin bảo mật 14 ngày qua. threat ai: chỉ tin liên quan AI. Ví dụ threat ransomware, threat chuỗi cung ứng."],
+    ["vnbank [từ khóa]", "An ninh thông tin tại ngân hàng, tổ chức tài chính Việt Nam, 14 ngày qua. Ví dụ vnbank tấn công, vnbank gián đoạn."],
     ["kev [ai | hãng | sản phẩm]", "Lỗ hổng CISA xác nhận đang bị khai thác, ví dụ kev microsoft, kev ai."],
     ["must", "Danh sách không nên bỏ lỡ."],
     ["brief", "Bản tin của phiên gần nhất do AI viết."],
     ["impact [1-5]", "Tin AI đánh giá có tác động từ mức N trở lên với kiến trúc doanh nghiệp ngân hàng, mặc định 4. Ví dụ impact 5."],
     ["read <từ khóa>", "Mở bản tóm tắt của tin đầu tiên khớp từ khóa, ví dụ read gemini."],
     ["new", "Các mục mới từ lần ghé trước."],
-    ["lane <tên>", "Một nhóm tin: labs, github, models, papers, community, news, tools, banking, industry, security, threats, threats-ai, kev."],
+    ["lane <tên>", "Một nhóm tin: labs, github, models, papers, community, news, tools, banking, industry, security, vnbank, threats, threats-ai, kev."],
     ["day <dd/mm | today | yesterday>", "Tin trong một ngày, ví dụ day 05/11."],
     ["range 1|3|7|14", "Đổi khoảng thời gian của biểu đồ và danh sách."],
     ["clear", "Xóa mọi bộ lọc."],
@@ -1076,9 +1077,9 @@
   const COMMAND_NAMES = COMMANDS.map(([c]) => c.split(" ")[0]);
   const SEVERITY = { critical: "NGHIÊM TRỌNG", high: "CAO", medium: "TRUNG BÌNH", low: "THẤP" };
   const KEV = "ĐANG BỊ KHAI THÁC";
-  const LANE_KEYS = ["must", "labs", "github", "models", "papers", "community", "news", "tools", "banking", "industry", "security", "threats", "threats-ai", "kev"];
+  const LANE_KEYS = ["must", "labs", "github", "models", "papers", "community", "news", "tools", "banking", "industry", "security", "threats", "threats-ai", "kev", "vnbank"];
   /** Status boards: listed most urgent first, never re-sorted by date. */
-  const ORDERED_LANES = ["must", "security", "kev", "threats", "threats-ai"];
+  const ORDERED_LANES = ["must", "security", "kev", "threats", "threats-ai", "vnbank"];
 
   /** A story row on the page as a drawer entry. */
   function rowEntry(node, fallbackSource = "") {
@@ -1274,6 +1275,12 @@
         if (has && !aiOnly) hits = matchAll(hits, value);
         openDrawer(`threat ${value}`.trim(), aiOnly ? "Tin bảo mật liên quan AI · 14 ngày qua" : "Tin bảo mật, liên quan AI trước · 14 ngày qua", hits, "", { keepOrder: true });
         return say(`${fmt(hits.length)} tin bảo mật`);
+      }
+      case "vnbank": case "nganhang": {
+        let hits = laneEntries("vnbank");
+        if (has) hits = matchAll(hits, value);
+        openDrawer(`vnbank ${value}`.trim(), "An ninh thông tin ngân hàng, tài chính Việt Nam · 14 ngày qua", hits, "", { keepOrder: true });
+        return say(`${fmt(hits.length)} tin an ninh thông tin ngành tài chính Việt Nam`);
       }
       case "must": {
         const hits = laneEntries("must");
