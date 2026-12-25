@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { decodeEntities, htmlToText, markdownToText, specialSource } from "../agent/extract.mjs";
-import { envValue, parseJsonReply } from "../agent/catchup-agent.mjs";
+import { envValue, parseJsonReply, pickModel } from "../agent/catchup-agent.mjs";
 import { analysisMessages } from "../agent/prompts.mjs";
 
 const para = (s) => `<p>${s} ${"chi tiết ".repeat(60)}</p>`;
+
+describe("choosing the model", () => {
+  const m = (id, state = "not-loaded", type = "llm") => ({ id, state, type });
+  it("takes the exact id even when it is asleep and a sibling is loaded", () => {
+    expect(pickModel([m("qwen4-35b-a3b-mlx@4bit", "loaded"), m("qwen4-35b-a3b-mlx@8bit")], "qwen4-35b-a3b-mlx@8bit").id).toBe("qwen4-35b-a3b-mlx@8bit");
+  });
+  it("prefers a loaded match for a partial name, and reports a missing model", () => {
+    expect(pickModel([m("qwen4-35b@4bit"), m("Qwen4-35b@8bit", "loaded")], "qwen4-35b").id).toBe("Qwen4-35b@8bit");
+    expect(pickModel([m("gemma", "loaded")], "qwen4")).toBeNull();
+  });
+});
 
 describe("reading an article", () => {
   it("keeps the article body and drops page chrome", () => {
