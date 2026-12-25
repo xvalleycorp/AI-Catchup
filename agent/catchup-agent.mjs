@@ -7,7 +7,8 @@
 // The site never waits for the model; when this machine is off the page simply shows what it already has.
 //
 // The M5 is shared with other work, so the agent:
-//   • only runs when the configured model is ALREADY loaded in LM Studio (it never loads or unloads a model);
+//   • wakes the model only when there is something to read: LM Studio loads it on the first request and unloads it
+//     by its own idle timer (REQUIRE_LOADED=true: only run when the model is already loaded);
 //   • sends one request at a time, with a pause between stories;
 //   • stops after MAX_ITEMS_PER_RUN stories or MAX_RUN_MINUTES, whichever comes first.
 //
@@ -23,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { readArticle } from "./extract.mjs";
 import { ANALYSIS_SCHEMA, BRIEF_SCHEMA, PROMPT_VERSION, analysisMessages, briefMessages } from "./prompts.mjs";
 
-const VERSION = "1.0.1";
+const VERSION = "1.1.0";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // ── Configuration: agent.env next to this file, then the environment ────────
@@ -57,13 +58,15 @@ const cfg = {
   llm: (process.env.LLM_BASE_URL || "http://127.0.0.1:1235/v1").replace(/\/$/, ""),
   llmKey: process.env.LLM_API_KEY || "",
   model: process.env.LLM_MODEL || "qwen4-35b",
-  requireLoaded: process.env.REQUIRE_LOADED !== "false",
+  requireLoaded: process.env.REQUIRE_LOADED === "true",
   noThink: process.env.LLM_NO_THINK !== "false",
   maxItems: Number(option("--limit") || process.env.MAX_ITEMS_PER_RUN || 30),
   maxMinutes: Number(process.env.MAX_RUN_MINUTES || 20),
   articleChars: Number(process.env.ARTICLE_CHARS || 7000),
   pauseMs: Number(process.env.PAUSE_MS || 1500),
   timeoutMs: Number(process.env.LLM_TIMEOUT_MS || 180_000),
+  /** The first request also waits for LM Studio to load the model from disk. */
+  loadTimeoutMs: Number(process.env.LLM_LOAD_TIMEOUT_MS || 600_000),
   dryRun: flag("--dry-run"),
   backfill: flag("--backfill"),
   /** 0 = until everything in the last 14 days is read. */
@@ -99,26 +102,48 @@ const heartbeat = (note, model) => (cfg.dryRun ? Promise.resolve() : site("POST"
 // ── LM Studio ───────────────────────────────────────────────────────────────
 
 const llmHeaders = () => ({ "Content-Type": "application/json", ...(cfg.llmKey ? { Authorization: `Bearer ${cfg.llmKey}` } : {}) });
-const matches = (id) => id.toLowerCase() === cfg.model.toLowerCase() || id.toLowerCase().includes(cfg.model.toLowerCase());
+
+/** The entry LLM_MODEL refers to: a loaded one first, then the exact id, then the first partial match. */
+export function pickModel(models, wanted) {
+  const w = wanted.toLowerCase();
+  const hits = models.filter((m) => m.type !== "embeddings" && (m.id ?? "").toLowerCase().includes(w));
+  const exact = hits.find((m) => m.id.toLowerCase() === w);
+  return exact ?? hits.find((m) => m.state === "loaded") ?? hits[0] ?? null;
+}
 
 /**
- * The model's id if it is loaded now. LM Studio's REST API (/api/v0/models) reports state per model; the
- * OpenAI-compatible /v1/models does not, so without the REST API we cannot tell and, by default, do not run.
+ * The model to use and whether it is loaded now. LM Studio's REST API (/api/v0/models) reports state per model;
+ * the OpenAI-compatible /v1/models does not.
  */
-async function loadedModel() {
+async function findModel() {
   const root = cfg.llm.replace(/\/v1$/, "");
   try {
     const res = await fetch(`${root}/api/v0/models`, { headers: llmHeaders(), signal: AbortSignal.timeout(10_000) });
     if (res.ok) {
       const { data = [] } = await res.json();
-      const hit = data.find((m) => m.type !== "embeddings" && matches(m.id ?? "") && m.state === "loaded");
-      return hit ? { id: hit.id, why: null } : { id: null, why: "model_not_loaded" };
+      const hit = pickModel(data, cfg.model);
+      if (!hit) return { id: null, loaded: false, why: `model_not_found: ${cfg.model}` };
+      const loaded = hit.state === "loaded";
+      if (!loaded && cfg.requireLoaded) return { id: null, loaded, why: "model_not_loaded" };
+      return { id: hit.id, loaded, why: null };
     }
   } catch (e) {
-    return { id: null, why: `llm_unreachable: ${e.message}` };
+    return { id: null, loaded: false, why: `llm_unreachable: ${e.message}` };
   }
-  if (cfg.requireLoaded) return { id: null, why: "cannot_check_loaded (đặt REQUIRE_LOADED=false nếu runtime không phải LM Studio)" };
-  return { id: cfg.model, why: null };
+  if (cfg.requireLoaded) return { id: null, loaded: false, why: "cannot_check_loaded (bỏ REQUIRE_LOADED=true nếu runtime không phải LM Studio)" };
+  return { id: cfg.model, loaded: true, why: null };
+}
+
+/** One tiny request: LM Studio loads the model on demand, which can take minutes for a large one. */
+async function wakeModel(model) {
+  const started = Date.now();
+  const res = await fetch(`${cfg.llm}/chat/completions`, {
+    method: "POST", headers: llmHeaders(), signal: AbortSignal.timeout(cfg.loadTimeoutMs),
+    body: JSON.stringify({ model, messages: [{ role: "user", content: "ok /no_think" }], max_tokens: 1, stream: false }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  await res.text();
+  log("model_loaded", { model, ms: Date.now() - started });
 }
 
 /** Text the model may wrap around its JSON: reasoning, code fences, prose. */
@@ -203,10 +228,10 @@ async function publish(final = true) {
 async function run() {
   if (!cfg.token) throw new Error("Thiếu AGENT_TOKEN (agent/agent.env).");
   const minutes = cfg.backfill ? cfg.backfillMinutes : cfg.maxMinutes;
-  const deadline = minutes > 0 ? Date.now() + minutes * 60_000 : Infinity;
+  let deadline = minutes > 0 ? Date.now() + minutes * 60_000 : Infinity;
   const days = cfg.backfill ? 14 : 3;
 
-  const { id: model, why } = await loadedModel();
+  const { id: model, loaded, why } = await findModel();
   if (!model) {
     log("skipped", { reason: why });
     await heartbeat(why, null);
@@ -239,6 +264,23 @@ async function run() {
     const limit = Math.min(50, budget);
     const queue = await site("GET", `/api/agent/jobs?limit=${limit}&v=${PROMPT_VERSION}&days=${days}`);
     if (round === 0) {
+      if (!loaded) {
+        // Nothing to read or write: leave the model asleep.
+        if (!queue.jobs.length && !(cfg.brief && queue.briefDue)) {
+          log("skipped", { reason: "nothing_to_do" });
+          await heartbeat("ok: không có việc", model);
+          return;
+        }
+        const started = Date.now();
+        try {
+          await wakeModel(model);
+        } catch (e) {
+          log("skipped", { reason: "model_load_failed", error: e.message });
+          await heartbeat(`model_load_failed: ${e.message}`, null);
+          return;
+        }
+        deadline += Date.now() - started; // loading does not eat into the reading time
+      }
       log("run_started", { model, jobs: queue.jobs.length, days, backfill: cfg.backfill, briefDue: queue.briefDue, session: queue.scan?.session, dryRun: cfg.dryRun });
       await heartbeat(`${cfg.backfill ? "backfill" : "run"}: ${queue.jobs.length} tin chờ`, model);
     }
@@ -255,7 +297,7 @@ async function run() {
         failed++;
         log("analysis_failed", { key: job.key, url: job.url, error: e.message });
         // The lab went away mid-run: stop instead of failing every remaining story, and count nothing against them.
-        if (/ECONNREFUSED|fetch failed|LLM HTTP 5\d\d|abort|timeout/i.test(e.message) && !(await loadedModel()).id) { log("lab_gone"); stop = true; break; }
+        if (/ECONNREFUSED|fetch failed|LLM HTTP 5\d\d|abort|timeout/i.test(e.message) && !(await findModel()).loaded) { log("lab_gone"); stop = true; break; }
         pending.push({ key: job.key, ok: false, error: e.message });
       }
       handled++;

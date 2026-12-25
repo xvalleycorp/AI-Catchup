@@ -17,7 +17,7 @@ Worker không gọi model và không phải chờ model. Khi M5 tắt, trang v�
 
 ## Mỗi lượt chạy
 
-1. Kiểm tra LM Studio (`/api/v0/models`). Model `LLM_MODEL` (mặc định `qwen4-35b`, model thường trực trên M5; khớp theo một phần tên, không phân biệt hoa thường, xem bằng `lms ps`) **phải đang được nạp sẵn**. Nếu chưa, agent bỏ qua lượt này; agent không bao giờ tự nạp hay gỡ model.
+1. Kiểm tra LM Studio (`/api/v0/models`). Model `LLM_MODEL` (mặc định `qwen4-35b`, model thường trực trên M5; khớp theo một phần tên, không phân biệt hoa thường, xem bằng `lms ps`) nếu chưa được nạp thì chỉ khi có tin chờ hoặc đến lượt viết bản tin, agent mới gửi một yêu cầu nhỏ để LM Studio tự nạp (cần bật JIT loading). Việc gỡ model do LM Studio tự quyết theo thời gian rảnh. Đặt `REQUIRE_LOADED=true` nếu muốn agent chỉ chạy khi model đã nạp sẵn.
 2. Lấy tối đa `MAX_ITEMS_PER_RUN` tin chưa đọc trong 3 ngày gần nhất. Tin "Không nên bỏ lỡ" được xử lý trước.
 3. Đọc từng tin, **tuần tự từng tin một**:
    - Tải bài gốc. Với GitHub thì đọc README hoặc release notes, Hugging Face đọc model card, arXiv và HF Papers đọc abstract.
